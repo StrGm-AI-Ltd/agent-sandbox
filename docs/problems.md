@@ -1,61 +1,166 @@
 # The sandbox API's problems
 
-Every error that the sandbox API returns has the same body: RFC 9457's problem details. Its `type` links to a section
-of this page, and its `code` names the section for a program. When the request is to blame, `field` names the field,
-parameter or header that it got wrong.
+Every error that the sandbox API returns has the same body: RFC 9457's problem details. The service serves this page
+at `/docs/problems.md`, so it matches the version that runs, and it works without the internet.
 
-## Invalid request
+- `type` names the problem with a tag URI that never changes, such as
+  `tag:strgm-ai.com,2026:agent-sandbox:problem:control-unavailable`. Its last part is a section below.
+- `code` names the same problem for a program, such as `CONTROL_UNAVAILABLE`.
+- `title` never changes from one occurrence to the next. `detail` says what went wrong this time. It never holds a
+  file's content or an environment value.
+- `field` names the field, parameter or header that the request got wrong, when one is to blame.
 
-`400`, code `INVALID_REQUEST`. A field breaks the document's rules, the body can't be read, a parameter has the wrong
-type, or a parameter or header is missing. A file's path that leaves the workspace is refused this way too. Fix the
-request before sending it again.
+A new code may arrive in a minor version. A client treats a code that it doesn't know by its HTTP status.
 
-## Digest mismatch
+## 400: the request is wrong
 
-`400`, code `DIGEST_MISMATCH`. An uploaded archive doesn't match the digest in its `Repr-Digest` header. The archive
-may have been cut short on the way. Send it again.
+### invalid-request
 
-## Unauthorized
+Code `INVALID_REQUEST`. The request breaks one of the document's rules:
+- a field's value is outside its rules, or a field is unknown;
+- the body can't be read;
+- a parameter has the wrong type;
+- a parameter or a header is missing.
 
-`401`, code `UNAUTHORIZED`. The request has no key, or a key that doesn't work. Send the service key, or a sandbox key,
-as a bearer token.
+Fix the request before sending it again.
 
-## Forbidden
+### digest-mismatch
 
-`403`, code `FORBIDDEN`. The key works, but not for this request. A sandbox key can only run commands and read and
-write files in its own sandbox.
+Code `DIGEST_MISMATCH`. An uploaded archive doesn't match the digest in its `Repr-Digest` header. The archive may have
+been cut short on the way. Send it again.
 
-## Not found
+### archive-refused
 
-`404`, code `NOT_FOUND`. No sandbox, command, key or file has this id or path. An unknown path in the API is refused
-this way too.
+Code `ARCHIVE_REFUSED`. An archive holds an entry that the workspace's rules refuse:
+- a hard link, a device, a FIFO or a socket;
+- a setuid or setgid file;
+- a path that leaves the workspace, or a link whose target leaves it.
 
-## Method not allowed
+The service checks every entry before it writes any, so the workspace hasn't changed.
 
-`405`, code `METHOD_NOT_ALLOWED`. The path exists, but not with this HTTP method.
+### path-outside-workspace
 
-## Idempotency key reused
+Code `PATH_OUTSIDE_WORKSPACE`. A path's resolution, links included, leaves the workspace.
 
-`409`, code `IDEMPOTENCY_KEY_REUSED`. The idempotency key came before with another body. A retry must send the same body
-as the first request. A new request needs a new key.
+## 401 and 403: the key
 
-## Sandbox not ready
+### unauthorized
 
-`409`, code `SANDBOX_NOT_READY`. The sandbox isn't `READY`. It's still `STARTING`, or it has `STOPPED` or `FAILED`. Wait
-until it's `READY`, or start a new sandbox.
+Code `UNAUTHORIZED`. The request has no key, or a key that doesn't work. Send a service key, or a sandbox key, as a
+bearer token.
 
-## Control unavailable
+### forbidden
 
-`422`, code `CONTROL_UNAVAILABLE`. The service can't apply one of the requested controls on this machine: the network
-allowlist, or a limit on CPU, memory, disk or time. So the sandbox doesn't start. It never runs with fewer controls
-than its request asked for. `field` names the control.
+Code `FORBIDDEN`. The key works, but not for this request. A sandbox key can only run, read and stop commands, and read
+and write files, in its own sandbox.
 
-## No capacity
+## 404: nothing has this id or path
 
-`503`, code `NO_CAPACITY`. The machine has no room for another sandbox now. Try again after the seconds that the
+### sandbox-not-found
+
+Code `SANDBOX_NOT_FOUND`. The calling client has no sandbox with this id. Another client's sandbox answers this way
+too.
+
+### command-not-found
+
+Code `COMMAND_NOT_FOUND`. The sandbox has no command with this id.
+
+### sandbox-key-not-found
+
+Code `SANDBOX_KEY_NOT_FOUND`. The sandbox has no key with this id.
+
+### file-not-found
+
+Code `FILE_NOT_FOUND`. The workspace has no regular file at this path.
+
+### not-found
+
+Code `NOT_FOUND`. The API has no such path.
+
+## 405, 406 and 415: the method and the media types
+
+### method-not-allowed
+
+Code `METHOD_NOT_ALLOWED`. The path exists, but not with this HTTP method.
+
+### not-acceptable
+
+Code `NOT_ACCEPTABLE`. The request's `Accept` header allows none of the operation's media types.
+
+### unsupported-media-type
+
+Code `UNSUPPORTED_MEDIA_TYPE`. The body's media type isn't the one that the operation takes.
+
+## 409: not now
+
+### sandbox-not-ready
+
+Code `SANDBOX_NOT_READY`. The sandbox isn't in a state that takes the request. A sandbox runs commands and takes files
+only while it's `READY`. Its workspace stays readable while it's `STOPPED` or `FAILED`, until it's removed.
+
+### commands-running
+
+Code `COMMANDS_RUNNING`. A command is still running, so the whole workspace can't be replaced or taken now. Stop the
+sandbox, or wait for its commands to end.
+
+### idempotency-key-in-use
+
+Code `IDEMPOTENCY_KEY_IN_USE`. A request with the same idempotency key hasn't finished yet. Wait, then send it again.
+
+## 413: too large
+
+### payload-too-large
+
+Code `PAYLOAD_TOO_LARGE`. The body is larger than the operation allows: 64 MiB for a file, or the sandbox's disk limit
+for an archive.
+
+## 422: valid, but not possible
+
+### idempotency-key-reused
+
+Code `IDEMPOTENCY_KEY_REUSED`. The idempotency key came before with another body. A retry must send the same body as
+the first request. A new request needs a new key.
+
+### control-unavailable
+
+Code `CONTROL_UNAVAILABLE`. The service can't apply one of the requested controls on this machine: the network
+allowlist, or a limit on CPU, memory, disk, time or processes. So the sandbox doesn't start. It never runs with fewer
+controls than its request asked for. `field` names the control.
+
+### limit-too-high
+
+Code `LIMIT_TOO_HIGH`. A limit is above the machine's total, or above the service's configured maximum. Ask for less.
+Waiting won't help.
+
+### command-cannot-start
+
+Code `COMMAND_CANNOT_START`. The command's program, or its working directory, doesn't exist in the sandbox.
+
+## 429: too many
+
+### too-many-commands
+
+Code `TOO_MANY_COMMANDS`. The sandbox already runs 16 commands. Try again after the seconds that the `Retry-After`
+header gives.
+
+### rate-limited
+
+Code `RATE_LIMITED`. The calling key sends requests too fast. Try again after the seconds that the `Retry-After` header
+gives.
+
+## 500 and 503: the service
+
+### internal-error
+
+Code `INTERNAL_ERROR`. Something failed that the service didn't expect. The service logs the cause, and the response
+leaks none of its details.
+
+### no-capacity
+
+Code `NO_CAPACITY`. The machine has no room for another sandbox now. Try again after the seconds that the
 `Retry-After` header gives, or remove a sandbox that's no longer needed.
 
-## Internal error
+### runtime-unavailable
 
-`500`, code `INTERNAL_ERROR`. Something failed that the service didn't expect. The service logs the cause, and the
-response leaks none of its details.
+Code `RUNTIME_UNAVAILABLE`. The runtime that runs sandboxes, such as Docker, doesn't answer. Try again after the
+seconds that the `Retry-After` header gives.

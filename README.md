@@ -6,14 +6,15 @@ It's designed as part of ACE v2: see [ACE v2 Domain Model][design].
 
 ## The API
 
-The sandbox's contract is an OpenAPI document,
-[`sandbox-api/src/main/resources/static/openapi/sandbox.yaml`][contract], at version
-1.0.0. A client starts a sandbox from an image with a network allowlist and limits. Then it uploads a workspace, runs
-commands, reads and writes files, and downloads the final workspace. A key issued for one sandbox lets an agent run
-commands and use files there, and nothing else. [`docs/problems.md`](docs/problems.md) explains each error.
+The sandbox's contract is an OpenAPI document, [`sandbox.yaml`][contract], at version 1.0.0. A client starts a
+sandbox from an image with a network allowlist and limits. Then it uploads a workspace, runs commands, and reads and
+writes files. Before taking the final workspace, it stops the sandbox. A key issued for one sandbox lets an agent run
+commands and use files there, and nothing else. Each client has a key of its own, and sees only its own sandboxes.
+[`docs/problems.md`](docs/problems.md) explains each error.
 
 `./gradlew build` validates the document, and generates and compiles the Spring server and client interfaces from it.
-It needs Java 21.
+The `sandbox-api` jar holds the document, the problems page and the generated code, at the contract's version. The
+build needs Java 21.
 
 ## License
 
