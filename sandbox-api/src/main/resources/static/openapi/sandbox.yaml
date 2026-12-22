@@ -20,7 +20,8 @@ info:
     **Controls.** A sandbox starts from an image, pinned by its digest. Its network is closed, except for the hosts that
     its allowlist names. It has limits on CPU, memory, disk, time and processes. If the service can't apply one of
     these controls, it refuses to start the sandbox. If a control is lost later, the sandbox stops at once, with its
-    network closed. A sandbox never runs with fewer controls than its request asked for.
+    network closed. A sandbox never runs with fewer controls than its request asked for. A sandbox may open one inbound
+    port, which only the host machine reaches.
 
 
     **The workspace.** Every path is resolved inside the workspace, symbolic links included. A path whose resolution
@@ -970,6 +971,13 @@ components:
           $ref: '#/components/schemas/NetworkPolicy'
         limits:
           $ref: '#/components/schemas/SandboxLimitsRequest'
+        inbound_port:
+          type: integer
+          description: >-
+            One port inside the sandbox that the host machine may connect to, such as an agent's A2A server. Only the
+            host machine reaches it, on its loopback interface. No other sandbox or network can reach it
+          minimum: 1024
+          maximum: 65535
     Sandbox:
       type: object
       required: [sandbox_id, client, state, image_reference, isolation, tls_interception, network_policy, limits,
@@ -997,6 +1005,17 @@ components:
           $ref: '#/components/schemas/NetworkPolicy'
         limits:
           $ref: '#/components/schemas/SandboxLimits'
+        inbound_port:
+          type: integer
+          nullable: true
+          description: The inbound port inside the sandbox, if its request asked for one
+        inbound_address:
+          type: string
+          format: uri
+          nullable: true
+          description: >-
+            Where the host machine reaches the inbound port, on its loopback interface, once the sandbox is READY. The
+            port on the host is chosen by the service
         created_at:
           type: string
           format: date-time
@@ -1492,6 +1511,7 @@ components:
               port: 8091
         limits:
           memory_bytes: 2147483648
+        inbound_port: 8080
     StartingSandbox:
       summary: A sandbox that has just started
       value:
@@ -1502,6 +1522,8 @@ components:
         resolved_image_digest: null
         isolation: CONTAINER
         tls_interception: true
+        inbound_port: null
+        inbound_address: null
         network_policy:
           allowlist:
             - host: repo.maven.apache.org
@@ -1530,6 +1552,8 @@ components:
         resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
         isolation: CONTAINER
         tls_interception: true
+        inbound_port: null
+        inbound_address: null
         network_policy:
           allowlist:
             - host: repo.maven.apache.org
@@ -1558,6 +1582,8 @@ components:
         resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
         isolation: CONTAINER
         tls_interception: true
+        inbound_port: null
+        inbound_address: null
         network_policy:
           allowlist:
             - host: repo.maven.apache.org
@@ -1588,6 +1614,8 @@ components:
             resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
             isolation: CONTAINER
             tls_interception: true
+            inbound_port: null
+            inbound_address: null
             network_policy:
               allowlist:
                 - host: repo.maven.apache.org
