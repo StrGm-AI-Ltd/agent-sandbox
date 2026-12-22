@@ -21,7 +21,6 @@ plugins {
 
 allprojects {
     group = 'com.strgmai'
-    version = '0.1.0'
 }
 
 subprojects {

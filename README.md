@@ -7,7 +7,7 @@ It's designed as part of ACE v2: see [ACE v2 Domain Model][design].
 ## The API
 
 The sandbox's contract is an OpenAPI document,
-[`api/src/main/resources/static/openapi/sandbox.yaml`](api/src/main/resources/static/openapi/sandbox.yaml), at version
+[`sandbox-api/src/main/resources/static/openapi/sandbox.yaml`][contract], at version
 1.0.0. A client starts a sandbox from an image with a network allowlist and limits. Then it uploads a workspace, runs
 commands, reads and writes files, and downloads the final workspace. A key issued for one sandbox lets an agent run
 commands and use files there, and nothing else. [`docs/problems.md`](docs/problems.md) explains each error.
@@ -28,3 +28,4 @@ Third-party files keep their own licenses. Gradle's wrapper (`gradlew`, `gradlew
 under the Apache License 2.0, and each dependency is under its own license.
 
 [design]: https://github.com/StrGm-AI-Ltd/agentic-coding-evaluation/wiki/ACE-v2-Domain-Model
+[contract]: sandbox-api/src/main/resources/static/openapi/sandbox.yaml

@@ -6,4 +6,4 @@ pluginManagement {
 }
 
 rootProject.name = 'agent-sandbox'
-include 'api'
+include 'sandbox-api'

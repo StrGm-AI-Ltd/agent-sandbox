@@ -527,7 +527,7 @@ components:
     WorkspacePath:
       type: string
       description: A path relative to the workspace's root. It doesn't start with a slash, and has no '..' part
-      pattern: '^(?!/)(?!(.*/)?\.\.(/|$)).+$'
+      pattern: '^(?![/])(?!(.*[/])?\.\.([/]|$)).+$'
       maxLength: 4096
       example: src/main/java/com/example/Ledger.java
     ReprDigest:
