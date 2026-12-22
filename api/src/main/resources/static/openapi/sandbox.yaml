@@ -1,0 +1,1056 @@
+openapi: 3.0.3
+info:
+  title: Agent sandbox API
+  version: 1.0.0
+  description: >-
+    Isolated sandboxes where a coding agent's commands run. ACE, its coding agent and other products, such as a coding
+    factory, use them through this API.
+
+
+    A sandbox starts from an image, pinned by its digest. Its network is closed, except for the hosts that its request
+    allows. It has limits on CPU, memory, disk and time. If the service can't apply one of these controls, it refuses
+    to start the sandbox, and the sandbox never runs with fewer controls.
+
+
+    Two kinds of key call this API. The service key belongs to the client that runs sandboxes, and can do everything. A
+    sandbox key is issued for one sandbox. With it, an agent can run commands and read and write files in that sandbox,
+    and nothing else.
+
+
+    Every error, including an unknown path (404) and a wrong method (405), has the same body: RFC 9457's problem
+    details.
+servers:
+  - url: http://localhost:8090
+    description: A sandbox service on the local machine
+security:
+  - bearerAuth: []
+tags:
+  - name: Sandboxes
+    description: Starting, reading and removing sandboxes
+  - name: Workspace
+    description: The task's files inside a sandbox
+  - name: Commands
+    description: The commands that run in a sandbox
+  - name: Keys
+    description: Keys that work for one sandbox only
+paths:
+  /sandboxes:
+    post:
+      tags: [Sandboxes]
+      operationId: createSandbox
+      summary: Start a sandbox
+      description: >-
+        Starts a sandbox from an image, with a network allowlist and limits. A request repeated with the same
+        idempotency key returns the sandbox that the first one created. Only the service key may call it.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SandboxRequest'
+            examples:
+              taskSandbox:
+                $ref: '#/components/examples/TaskSandboxRequest'
+      responses:
+        '201':
+          description: The sandbox is starting
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sandbox'
+              examples:
+                starting:
+                  $ref: '#/components/examples/StartingSandbox'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/IdempotencyKeyReused'
+        '422':
+          $ref: '#/components/responses/ControlUnavailable'
+        '503':
+          $ref: '#/components/responses/NoCapacity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags: [Sandboxes]
+      operationId: listSandboxes
+      summary: The sandboxes that this service runs, or ran recently
+      description: >-
+        A client lists them after its own restart, to find the sandboxes it started. No match is an empty list. Only
+        the service key may call it.
+      parameters:
+        - name: state
+          in: query
+          required: false
+          description: Only the sandboxes in this state
+          schema:
+            $ref: '#/components/schemas/SandboxState'
+      responses:
+        '200':
+          description: The sandboxes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /sandboxes/{sandbox_id}:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+    get:
+      tags: [Sandboxes]
+      operationId: getSandbox
+      summary: A sandbox's state
+      responses:
+        '200':
+          description: The sandbox
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sandbox'
+              examples:
+                ready:
+                  $ref: '#/components/examples/ReadySandbox'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SandboxNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [Sandboxes]
+      operationId: removeSandbox
+      summary: Stop a sandbox, and remove its workspace and keys
+      description: >-
+        Removing a sandbox that's already removed succeeds too. The sandbox's record stays, in the state STOPPED. Only
+        the service key may call it.
+      responses:
+        '204':
+          description: The sandbox is removed
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SandboxNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /sandboxes/{sandbox_id}/workspace:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+    put:
+      tags: [Workspace]
+      operationId: replaceWorkspace
+      summary: Replace the workspace with the files in an archive
+      description: >-
+        The body is a gzip-compressed tar archive. Its paths are relative to the workspace's root, and none may leave
+        it. The service checks the archive against the digest in the request's Repr-Digest header.
+      parameters:
+        - name: Repr-Digest
+          in: header
+          required: true
+          description: The archive's SHA-256 digest, as RFC 9530 writes it
+          schema:
+            $ref: '#/components/schemas/ReprDigest'
+      requestBody:
+        required: true
+        content:
+          application/gzip:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: The workspace holds the archive's files
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SandboxNotFound'
+        '409':
+          $ref: '#/components/responses/SandboxNotReady'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags: [Workspace]
+      operationId: getWorkspace
+      summary: The whole workspace, as one archive
+      description: >-
+        A client takes the final workspace this way when a run ends. The archive's digest comes in the Repr-Digest
+        header.
+      responses:
+        '200':
+          description: The workspace, as a gzip-compressed tar archive
+          headers:
+            Repr-Digest:
+              description: The archive's SHA-256 digest, as RFC 9530 writes it
+              schema:
+                $ref: '#/components/schemas/ReprDigest'
+          content:
+            application/gzip:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SandboxNotFound'
+        '409':
+          $ref: '#/components/responses/SandboxNotReady'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /sandboxes/{sandbox_id}/files:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+      - $ref: '#/components/parameters/FilePath'
+    get:
+      tags: [Workspace]
+      operationId: readFile
+      summary: Read one file in the workspace
+      responses:
+        '200':
+          description: The file's content
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/FileNotFound'
+        '409':
+          $ref: '#/components/responses/SandboxNotReady'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags: [Workspace]
+      operationId: writeFile
+      summary: Write one file in the workspace, creating its folders
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: The file is written
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SandboxNotFound'
+        '409':
+          $ref: '#/components/responses/SandboxNotReady'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /sandboxes/{sandbox_id}/commands:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+    post:
+      tags: [Commands]
+      operationId: startCommand
+      summary: Start a command in the sandbox
+      description: >-
+        The command starts, and the response returns at once. A client reads its result with getCommand, which can
+        wait for the command to end. A request repeated with the same idempotency key returns the first one's command.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommandRequest'
+            examples:
+              gradleTest:
+                $ref: '#/components/examples/GradleTestRequest'
+      responses:
+        '201':
+          description: The command is running
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Command'
+              examples:
+                running:
+                  $ref: '#/components/examples/RunningCommand'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SandboxNotFound'
+        '409':
+          $ref: '#/components/responses/SandboxNotReady'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /sandboxes/{sandbox_id}/commands/{command_id}:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+      - $ref: '#/components/parameters/CommandId'
+    get:
+      tags: [Commands]
+      operationId: getCommand
+      summary: A command's state and output
+      parameters:
+        - name: wait_seconds
+          in: query
+          required: false
+          description: >-
+            How long to wait for a running command to end before answering. With 0, the answer comes at once.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 60
+            default: 0
+      responses:
+        '200':
+          description: The command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Command'
+              examples:
+                exited:
+                  $ref: '#/components/examples/ExitedCommand'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/CommandNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [Commands]
+      operationId: killCommand
+      summary: Stop a running command
+      description: Stopping a command that has already ended succeeds too, and changes nothing.
+      responses:
+        '204':
+          description: The command has ended
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/CommandNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /sandboxes/{sandbox_id}/keys:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+    post:
+      tags: [Keys]
+      operationId: issueSandboxKey
+      summary: Issue a key that works for this sandbox only
+      description: >-
+        With the key, a client can run commands and read and write files in this sandbox. It can't start, stop or
+        change a sandbox, or issue keys. The key's secret comes once, in this response. Removing the sandbox revokes
+        its keys. Only the service key may call it.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SandboxKeyRequest'
+      responses:
+        '201':
+          description: The key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SandboxKey'
+              examples:
+                agentKey:
+                  $ref: '#/components/examples/AgentKey'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SandboxNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /sandboxes/{sandbox_id}/keys/{key_id}:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+      - name: key_id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/KeyId'
+    delete:
+      tags: [Keys]
+      operationId: revokeSandboxKey
+      summary: Revoke a sandbox key
+      description: Revoking a key that's already revoked succeeds too. Only the service key may call it.
+      responses:
+        '204':
+          description: The key no longer works
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/KeyNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: The service key, or a sandbox key
+  parameters:
+    SandboxId:
+      name: sandbox_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/SandboxId'
+    CommandId:
+      name: command_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/CommandId'
+    FilePath:
+      name: path
+      in: query
+      required: true
+      description: The file's path, relative to the workspace's root
+      schema:
+        $ref: '#/components/schemas/WorkspacePath'
+      example: src/main/java/com/example/Ledger.java
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        A key that the client chooses for this request. A retry with the same key and body returns the first answer.
+        The same key with another body is refused.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+      example: run-0193f8a2-7c4e-7b1a-9d3e-2f6a8c1b5e90-task
+  headers:
+    Location:
+      description: The address of the resource that the request created
+      schema:
+        type: string
+        format: uri
+    RetryAfter:
+      description: How many seconds to wait before trying again
+      schema:
+        type: integer
+        minimum: 1
+    WwwAuthenticate:
+      description: The scheme that the request must use
+      schema:
+        type: string
+      example: Bearer
+  schemas:
+    SandboxId:
+      type: string
+      format: uuid
+      description: A sandbox's id, a UUID version 7, which never changes
+      example: 0193f8a2-7c4e-7b1a-9d3e-2f6a8c1b5e90
+    CommandId:
+      type: string
+      format: uuid
+      description: A command's id, a UUID version 7, which never changes
+      example: 0193f8a3-1d22-7f04-8e5b-6a9c0d2e4f13
+    KeyId:
+      type: string
+      format: uuid
+      description: A sandbox key's id. It isn't the key's secret
+      example: 0193f8a2-9b61-7d3c-a4f0-5e2b8c7d1a06
+    ImageReference:
+      type: string
+      description: An image's name, pinned by its digest, as the OCI image specification writes it
+      pattern: '^[^@\s]+@sha256:[0-9a-f]{64}$'
+      maxLength: 512
+      example: ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
+    WorkspacePath:
+      type: string
+      description: A path relative to the workspace's root. It doesn't start with a slash, and has no '..' part
+      pattern: '^(?!/)(?!(.*/)?\.\.(/|$)).+$'
+      maxLength: 4096
+      example: src/main/java/com/example/Ledger.java
+    ReprDigest:
+      type: string
+      description: A SHA-256 digest in RFC 9530's form, with the digest in base64
+      pattern: '^sha-256=:[A-Za-z0-9+/]{43}=:$'
+      example: 'sha-256=:X48E9qOokqqrvdts8nOJRJN3OWDUoyWxBf7kbu9DBPE=:'
+    SandboxState:
+      type: string
+      description: >-
+        STARTING until the sandbox can run commands, then READY. STOPPED once it's removed or its time limit ends.
+        FAILED when it couldn't start, or ended for another reason.
+      enum: [STARTING, READY, STOPPED, FAILED]
+    StopReason:
+      type: string
+      description: Why a STOPPED sandbox stopped
+      enum: [REMOVED, TIME_LIMIT]
+    FailureReason:
+      type: string
+      description: Why a FAILED sandbox failed
+      enum: [IMAGE_UNAVAILABLE, START_FAILED, OUT_OF_MEMORY, OUT_OF_DISK, UNEXPECTED_EXIT]
+    AllowRule:
+      type: object
+      description: A host and a port that the sandbox may connect to, over TCP
+      required: [host, port]
+      properties:
+        host:
+          type: string
+          description: A host name or an IP address
+          minLength: 1
+          maxLength: 253
+          example: repo.maven.apache.org
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          example: 443
+    NetworkPolicy:
+      type: object
+      description: >-
+        Every connection is refused, except to the hosts that the allowlist names. An empty allowlist closes the
+        network completely.
+      required: [allow]
+      properties:
+        allow:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/AllowRule'
+    Limits:
+      type: object
+      description: The sandbox's limits. Each one has a default, which the response shows
+      properties:
+        cpus:
+          type: number
+          description: How many CPUs the sandbox may use
+          minimum: 0.1
+          maximum: 64
+          default: 2
+        memory_bytes:
+          type: integer
+          format: int64
+          minimum: 134217728
+          default: 4294967296
+        disk_bytes:
+          type: integer
+          format: int64
+          minimum: 134217728
+          default: 10737418240
+        time_limit_seconds:
+          type: integer
+          description: How long the sandbox lives. Then the service stops it, with the reason TIME_LIMIT
+          minimum: 1
+          maximum: 172800
+          default: 3600
+    SandboxRequest:
+      type: object
+      required: [image, network_policy]
+      properties:
+        image:
+          $ref: '#/components/schemas/ImageReference'
+        network_policy:
+          $ref: '#/components/schemas/NetworkPolicy'
+        limits:
+          $ref: '#/components/schemas/Limits'
+    Sandbox:
+      type: object
+      required: [sandbox_id, state, image, network_policy, limits, created_at]
+      properties:
+        sandbox_id:
+          $ref: '#/components/schemas/SandboxId'
+        state:
+          $ref: '#/components/schemas/SandboxState'
+        image:
+          $ref: '#/components/schemas/ImageReference'
+        network_policy:
+          $ref: '#/components/schemas/NetworkPolicy'
+        limits:
+          $ref: '#/components/schemas/Limits'
+        created_at:
+          type: string
+          format: date-time
+        ready_at:
+          type: string
+          format: date-time
+          nullable: true
+        stopped_at:
+          type: string
+          format: date-time
+          nullable: true
+        stop_reason:
+          $ref: '#/components/schemas/NullableStopReason'
+        failure_reason:
+          $ref: '#/components/schemas/NullableFailureReason'
+    NullableStopReason:
+      allOf:
+        - $ref: '#/components/schemas/StopReason'
+      nullable: true
+    NullableFailureReason:
+      allOf:
+        - $ref: '#/components/schemas/FailureReason'
+      nullable: true
+    SandboxList:
+      type: object
+      required: [sandboxes]
+      properties:
+        sandboxes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Sandbox'
+    CommandRequest:
+      type: object
+      description: A command to run. Without a working directory, it runs in the workspace's root
+      required: [argv]
+      properties:
+        argv:
+          type: array
+          description: The program and its arguments. No shell runs them, unless the program is a shell
+          minItems: 1
+          maxItems: 1000
+          items:
+            type: string
+            maxLength: 65536
+        working_directory:
+          $ref: '#/components/schemas/WorkspacePath'
+        environment:
+          type: object
+          description: Variables added to the sandbox's environment, for this command only
+          maxProperties: 200
+          additionalProperties:
+            type: string
+            maxLength: 65536
+        time_limit_seconds:
+          type: integer
+          description: How long the command may run. Then the service stops it, with the state TIMED_OUT
+          minimum: 1
+          maximum: 86400
+          default: 600
+    CommandState:
+      type: string
+      description: >-
+        RUNNING until the command ends. EXITED when it ended by itself, with its exit code. TIMED_OUT when its time
+        limit stopped it. KILLED when a client stopped it, or its sandbox stopped.
+      enum: [RUNNING, EXITED, TIMED_OUT, KILLED]
+    Command:
+      type: object
+      required: [command_id, sandbox_id, argv, state, started_at, stdout, stderr, stdout_truncated, stderr_truncated]
+      properties:
+        command_id:
+          $ref: '#/components/schemas/CommandId'
+        sandbox_id:
+          $ref: '#/components/schemas/SandboxId'
+        argv:
+          type: array
+          items:
+            type: string
+        state:
+          $ref: '#/components/schemas/CommandState'
+        exit_code:
+          type: integer
+          description: The command's exit code, once it has EXITED
+          nullable: true
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+          nullable: true
+        stdout:
+          type: string
+          description: The last 1 MiB of what the command wrote to its standard output, as UTF-8
+        stderr:
+          type: string
+          description: The last 1 MiB of what the command wrote to its standard error, as UTF-8
+        stdout_truncated:
+          type: boolean
+          description: Whether stdout holds only the end of the output
+        stderr_truncated:
+          type: boolean
+          description: Whether stderr holds only the end of the output
+    SandboxKeyRequest:
+      type: object
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+          description: When the key stops working. Without it, the key works until the sandbox is removed
+          nullable: true
+    SandboxKey:
+      type: object
+      required: [key_id, sandbox_id, secret]
+      properties:
+        key_id:
+          $ref: '#/components/schemas/KeyId'
+        sandbox_id:
+          $ref: '#/components/schemas/SandboxId'
+        secret:
+          type: string
+          description: The key itself, sent as a bearer token. It's shown only in this response
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+    ProblemCode:
+      type: string
+      description: What went wrong, for a program to act on
+      enum:
+        - INVALID_REQUEST
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - IDEMPOTENCY_KEY_REUSED
+        - SANDBOX_NOT_READY
+        - CONTROL_UNAVAILABLE
+        - NO_CAPACITY
+        - DIGEST_MISMATCH
+        - INTERNAL_ERROR
+    Problem:
+      type: object
+      description: RFC 9457's problem details, with two fields of this API's own
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri
+          example: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/docs/problems.md#control-unavailable
+        title:
+          type: string
+          example: The sandbox can't apply one of its controls
+        status:
+          type: integer
+          example: 422
+        detail:
+          type: string
+          nullable: true
+          example: This machine's adapter can't limit the sandbox's disk
+        code:
+          $ref: '#/components/schemas/ProblemCode'
+        field:
+          type: string
+          description: The field, parameter or header that the request got wrong, when one is to blame
+          nullable: true
+          example: limits.disk_bytes
+  responses:
+    BadRequest:
+      description: >-
+        The request isn't valid: a field breaks the document's rules, the body can't be read, a parameter has the wrong
+        type, a parameter or header is missing, or an archive's digest doesn't match.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/docs/problems.md#invalid-request
+            title: The request isn't valid
+            status: 400
+            detail: The path leaves the workspace
+            code: INVALID_REQUEST
+            field: path
+    Unauthorized:
+      description: The request has no key, or a key that doesn't work
+      headers:
+        WWW-Authenticate:
+          $ref: '#/components/headers/WwwAuthenticate'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/docs/problems.md#unauthorized
+            title: The request needs a key
+            status: 401
+            detail: null
+            code: UNAUTHORIZED
+            field: Authorization
+    Forbidden:
+      description: The key works, but not for this request, such as a sandbox key used on another sandbox
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/docs/problems.md#forbidden
+            title: The key doesn't allow this request
+            status: 403
+            detail: A sandbox key works only for its own sandbox's commands and files
+            code: FORBIDDEN
+            field: null
+    SandboxNotFound:
+      description: No sandbox has this id
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/docs/problems.md#not-found
+            title: No sandbox has this id
+            status: 404
+            detail: null
+            code: NOT_FOUND
+            field: sandbox_id
+    FileNotFound:
+      description: The sandbox has no file at this path, or no sandbox has this id
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/docs/problems.md#not-found
+            title: The workspace has no file at this path
+            status: 404
+            detail: null
+            code: NOT_FOUND
+            field: path
+    CommandNotFound:
+      description: The sandbox has no command with this id, or no sandbox has this id
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/docs/problems.md#not-found
+            title: The sandbox has no command with this id
+            status: 404
+            detail: null
+            code: NOT_FOUND
+            field: command_id
+    KeyNotFound:
+      description: The sandbox has no key with this id, or no sandbox has this id
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/docs/problems.md#not-found
+            title: The sandbox has no key with this id
+            status: 404
+            detail: null
+            code: NOT_FOUND
+            field: key_id
+    IdempotencyKeyReused:
+      description: The idempotency key came before with another body
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/docs/problems.md#idempotency-key-reused
+            title: The idempotency key was used with another body
+            status: 409
+            detail: null
+            code: IDEMPOTENCY_KEY_REUSED
+            field: Idempotency-Key
+    SandboxNotReady:
+      description: The sandbox isn't READY, so it can't take this request yet, or any more
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/docs/problems.md#sandbox-not-ready
+            title: The sandbox isn't ready
+            status: 409
+            detail: The sandbox is STARTING
+            code: SANDBOX_NOT_READY
+            field: null
+    ControlUnavailable:
+      description: The service can't apply one of the requested controls on this machine, so the sandbox doesn't start
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/docs/problems.md#control-unavailable
+            title: The sandbox can't apply one of its controls
+            status: 422
+            detail: This machine's adapter can't limit the sandbox's disk
+            code: CONTROL_UNAVAILABLE
+            field: limits.disk_bytes
+    NoCapacity:
+      description: The machine has no room for another sandbox now
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/docs/problems.md#no-capacity
+            title: No room for another sandbox
+            status: 503
+            detail: The sandboxes running now use the memory that this one would need
+            code: NO_CAPACITY
+            field: null
+    InternalError:
+      description: An unexpected failure. The service logs its cause, and the response leaks none of its details
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/docs/problems.md#internal-error
+            title: Internal server error
+            status: 500
+            detail: null
+            code: INTERNAL_ERROR
+            field: null
+  examples:
+    TaskSandboxRequest:
+      summary: A task's sandbox, which may reach Maven Central only
+      value:
+        image: ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
+        network_policy:
+          allow:
+            - host: repo.maven.apache.org
+              port: 443
+        limits:
+          cpus: 2
+          memory_bytes: 4294967296
+          time_limit_seconds: 7200
+    StartingSandbox:
+      summary: A sandbox that has just started
+      value:
+        sandbox_id: 0193f8a2-7c4e-7b1a-9d3e-2f6a8c1b5e90
+        state: STARTING
+        image: ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
+        network_policy:
+          allow:
+            - host: repo.maven.apache.org
+              port: 443
+        limits:
+          cpus: 2
+          memory_bytes: 4294967296
+          disk_bytes: 10737418240
+          time_limit_seconds: 7200
+        created_at: '2026-12-22T14:05:12.318Z'
+        ready_at: null
+        stopped_at: null
+        stop_reason: null
+        failure_reason: null
+    ReadySandbox:
+      summary: A sandbox that can run commands
+      value:
+        sandbox_id: 0193f8a2-7c4e-7b1a-9d3e-2f6a8c1b5e90
+        state: READY
+        image: ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
+        network_policy:
+          allow:
+            - host: repo.maven.apache.org
+              port: 443
+        limits:
+          cpus: 2
+          memory_bytes: 4294967296
+          disk_bytes: 10737418240
+          time_limit_seconds: 7200
+        created_at: '2026-12-22T14:05:12.318Z'
+        ready_at: '2026-12-22T14:05:12.661Z'
+        stopped_at: null
+        stop_reason: null
+        failure_reason: null
+    GradleTestRequest:
+      summary: Run the task's tests with Gradle
+      value:
+        argv: [./gradlew, test, --no-daemon]
+        working_directory: .
+        environment:
+          GRADLE_OPTS: -Xmx1g
+        time_limit_seconds: 900
+    RunningCommand:
+      summary: A command that has just started
+      value:
+        command_id: 0193f8a3-1d22-7f04-8e5b-6a9c0d2e4f13
+        sandbox_id: 0193f8a2-7c4e-7b1a-9d3e-2f6a8c1b5e90
+        argv: [./gradlew, test, --no-daemon]
+        state: RUNNING
+        exit_code: null
+        started_at: '2026-12-22T14:06:40.027Z'
+        ended_at: null
+        stdout: ''
+        stderr: ''
+        stdout_truncated: false
+        stderr_truncated: false
+    ExitedCommand:
+      summary: A command that ended by itself
+      value:
+        command_id: 0193f8a3-1d22-7f04-8e5b-6a9c0d2e4f13
+        sandbox_id: 0193f8a2-7c4e-7b1a-9d3e-2f6a8c1b5e90
+        argv: [./gradlew, test, --no-daemon]
+        state: EXITED
+        exit_code: 0
+        started_at: '2026-12-22T14:06:40.027Z'
+        ended_at: '2026-12-22T14:08:03.912Z'
+        stdout: "> Task :test\n\nBUILD SUCCESSFUL in 1m 23s\n4 actionable tasks: 4 executed\n"
+        stderr: ''
+        stdout_truncated: false
+        stderr_truncated: false
+    AgentKey:
+      summary: A key for the agent, which works for its task sandbox only
+      value:
+        key_id: 0193f8a2-9b61-7d3c-a4f0-5e2b8c7d1a06
+        sandbox_id: 0193f8a2-7c4e-7b1a-9d3e-2f6a8c1b5e90
+        secret: sbx_3q8ZcV1kT9mWfA2rLx7NpE4yHd6Gs0Ju
+        expires_at: null
