@@ -20,7 +20,8 @@ plugins {
 }
 
 allprojects {
-    group = 'com.strgmai'
+    // published artifacts take the group com.strgm-ai; Java packages stay com.strgmai
+    group = 'com.strgm-ai'
 }
 
 subprojects {
