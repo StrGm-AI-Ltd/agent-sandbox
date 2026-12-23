@@ -4,6 +4,18 @@ An isolated sandbox where a coding agent's commands run, usable by ACE, its codi
 
 It's designed as part of ACE v2: see [ACE v2 Domain Model][design].
 
+## The API
+
+The sandbox's contract is an OpenAPI document, [`sandbox.yaml`][contract], at version 1.0.0. A client starts a
+sandbox from an image with a network allowlist and limits. Then it uploads a workspace, runs commands, and reads and
+writes files. Before taking the final workspace, it stops the sandbox. A key issued for one sandbox lets an agent run
+commands and use files there, and nothing else. Each client has a key of its own, and sees only its own sandboxes.
+[`docs/problems.md`](docs/problems.md) explains each error.
+
+`./gradlew build` validates the document, and generates and compiles the Spring server and client interfaces from it.
+The `sandbox-api` jar holds the document, the problems page and the generated code, at the contract's version. The
+build needs Java 21.
+
 ## License
 
 The agent sandbox is source-available under [the Prosperity Public License 3.0.0](LICENSE.md). It isn't open source.
@@ -13,6 +25,8 @@ The agent sandbox is source-available under [the Prosperity Public License 3.0.0
 - **A thirty-day trial for commercial use:** one trial per company, for all its personnel.
 - **After the trial, commercial use needs a commercial license:** see [strgm-ai.com](https://strgm-ai.com).
 
-Third-party files keep their own licenses, and each dependency is under its own license.
+Third-party files keep their own licenses. Gradle's wrapper (`gradlew`, `gradlew.bat` and `gradle/wrapper/`) is
+under the Apache License 2.0, and each dependency is under its own license.
 
 [design]: https://github.com/StrGm-AI-Ltd/agentic-coding-evaluation/wiki/ACE-v2-Domain-Model
+[contract]: sandbox-api/src/main/resources/static/openapi/sandbox.yaml
