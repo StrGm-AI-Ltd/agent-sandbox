@@ -38,7 +38,8 @@ info:
     **Evolution.** The service refuses a request field that it doesn't know, with a 400 that names the field. So a
     client that sends a newer control gets either that control or an error. A response's enum may gain values in a minor
     version, and a client treats a value that it doesn't know as unknown. A response may gain properties in a minor
-    version, and a client ignores a property that it doesn't know. Every error has RFC 9457's problem details.
+    version, except in NetworkPolicy and AllowRule, whose schemas are closed. A client ignores a property that it
+    doesn't know: its JSON mapper accepts unknown properties. Every error has RFC 9457's problem details.
     The service serves the page that explains each problem at `/docs/problems.md`.
 servers:
   - url: http://localhost:8090
@@ -851,13 +852,14 @@ components:
       type: string
       description: >-
         Why a FAILED sandbox failed: something that the service, or its runtime, got wrong. A command that reaches a
-        memory or disk limit ends, and its sandbox stays READY
-      enum: [IMAGE_UNAVAILABLE, START_FAILED, CONTROL_LOST, UNEXPECTED_EXIT]
+        memory or disk limit ends, and its sandbox stays READY. IMAGE_LABELS_TOO_LARGE means that the image's labels
+        go over the limits of resolved_image_labels. It was added in version 1.1.0
+      enum: [IMAGE_UNAVAILABLE, START_FAILED, CONTROL_LOST, UNEXPECTED_EXIT, IMAGE_LABELS_TOO_LARGE]
     NullableSandboxFailureReason:
       type: string
       nullable: true
       description: A SandboxFailureReason, set only when the sandbox is FAILED
-      enum: [IMAGE_UNAVAILABLE, START_FAILED, CONTROL_LOST, UNEXPECTED_EXIT, null]
+      enum: [IMAGE_UNAVAILABLE, START_FAILED, CONTROL_LOST, UNEXPECTED_EXIT, IMAGE_LABELS_TOO_LARGE, null]
     Isolation:
       type: string
       description: How the runtime keeps the sandbox apart from the host machine
@@ -1001,9 +1003,13 @@ components:
           type: object
           nullable: true
           description: >-
-            The labels of the image at resolved_image_digest, once the image is pulled. A client reads them, for
-            example, to learn how to start the image's program. The service passes them on, and knows nothing of what
-            they mean. At most 256 labels, of at most 65,536 characters each. Added in version 1.1.0
+            The labels in the OCI configuration of the image at resolved_image_digest. Null means that the image
+            isn't pulled yet, and an image without labels gives an empty object. For example, a client reads them to
+            learn how to start the image's program. The service passes them on, and knows nothing of what they mean.
+            A label's name has at most 256 characters, and its value at most 65,536. All names and values together
+            hold at most 1 MiB in UTF-8. An image over any of these limits makes the sandbox FAILED, with
+            IMAGE_LABELS_TOO_LARGE, so the service never cuts or drops a label. 65,536 characters hold the longest
+            start command that the agent contract allows. Added in version 1.1.0
           maxProperties: 256
           additionalProperties:
             type: string
