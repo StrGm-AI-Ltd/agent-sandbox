@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agent sandbox API
-  version: 1.0.0
+  version: 1.1.0
   license:
     name: Prosperity Public License 3.0.0
     url: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/LICENSE.md
@@ -37,7 +37,8 @@ info:
 
     **Evolution.** The service refuses a request field that it doesn't know, with a 400 that names the field. So a
     client that sends a newer control gets either that control or an error. A response's enum may gain values in a minor
-    version, and a client treats a value that it doesn't know as unknown. Every error has RFC 9457's problem details.
+    version, and a client treats a value that it doesn't know as unknown. A response may gain properties in a minor
+    version, and a client ignores a property that it doesn't know. Every error has RFC 9457's problem details.
     The service serves the page that explains each problem at `/docs/problems.md`.
 servers:
   - url: http://localhost:8090
@@ -996,6 +997,17 @@ components:
           nullable: true
           description: The digest of the image that ran on this machine's platform, once the image is pulled
           pattern: '^sha256:[0-9a-f]{64}$'
+        resolved_image_labels:
+          type: object
+          nullable: true
+          description: >-
+            The labels of the image at resolved_image_digest, once the image is pulled. A client reads them, for
+            example, to learn how to start the image's program. The service passes them on, and knows nothing of what
+            they mean. At most 256 labels, of at most 65,536 characters each. Added in version 1.1.0
+          maxProperties: 256
+          additionalProperties:
+            type: string
+            maxLength: 65536
         isolation:
           $ref: '#/components/schemas/Isolation'
         tls_interception:
@@ -1520,6 +1532,7 @@ components:
         state: STARTING
         image_reference: ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
         resolved_image_digest: null
+        resolved_image_labels: null
         isolation: CONTAINER
         tls_interception: true
         inbound_port: null
@@ -1550,6 +1563,9 @@ components:
         state: READY
         image_reference: ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
         resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
+        resolved_image_labels:
+          org.opencontainers.image.title: jdk21
+          org.opencontainers.image.version: 21.0.9
         isolation: CONTAINER
         tls_interception: true
         inbound_port: null
@@ -1580,6 +1596,9 @@ components:
         state: STOPPED
         image_reference: ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
         resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
+        resolved_image_labels:
+          org.opencontainers.image.title: jdk21
+          org.opencontainers.image.version: 21.0.9
         isolation: CONTAINER
         tls_interception: true
         inbound_port: null
@@ -1612,6 +1631,9 @@ components:
             image_reference: >-
               ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
             resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
+            resolved_image_labels:
+              org.opencontainers.image.title: jdk21
+              org.opencontainers.image.version: 21.0.9
             isolation: CONTAINER
             tls_interception: true
             inbound_port: null
