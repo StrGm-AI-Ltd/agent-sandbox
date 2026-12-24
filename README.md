@@ -13,6 +13,12 @@ commands and use files there, and nothing else. Each client has a key of its own
 [`docs/problems.md`](docs/problems.md) explains each error.
 
 `./gradlew build` validates the document, and generates and compiles the Spring server and client interfaces from it.
+
+A response may gain properties in a minor version. So a client's JSON mapper must accept properties that it doesn't
+know. Jackson 3's mappers, Spring's included, accept them by default. Jackson 2's `ObjectMapper` refuses them, so a
+Jackson 2 client turns its `FAIL_ON_UNKNOWN_PROPERTIES` off. `UnknownPropertyTest` reads a sandbox with an unknown
+property through Spring's converter.
+
 The `sandbox-api` jar holds the document, the problems page and the generated code, at the contract's version. The
 build needs Java 21.
 

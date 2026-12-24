@@ -37,9 +37,16 @@ info:
 
     **Evolution.** The service refuses a request field that it doesn't know, with a 400 that names the field. So a
     client that sends a newer control gets either that control or an error. A response's enum may gain values in a minor
-    version, and a client treats a value that it doesn't know as unknown. A response may gain properties in a minor
-    version, and a client ignores a property that it doesn't know. Every error has RFC 9457's problem details.
-    The service serves the page that explains each problem at `/docs/problems.md`.
+    version, and a client treats a value that it doesn't know as unknown.
+
+
+    A response may gain properties in a minor version, and a client ignores a property that it doesn't know. So a
+    client's JSON mapper accepts unknown properties. NetworkPolicy and AllowRule are the exception: they're also
+    request schemas, which refuse unknown fields. So a new network control needs a major version.
+
+
+    Every error has RFC 9457's problem details. The service serves the page that explains each problem at
+    `/docs/problems.md`.
 servers:
   - url: http://localhost:8090
     description: The sandbox service, for its clients. It listens on the local machine only
@@ -850,14 +857,16 @@ components:
     SandboxFailureReason:
       type: string
       description: >-
-        Why a FAILED sandbox failed: something that the service, or its runtime, got wrong. A command that reaches a
-        memory or disk limit ends, and its sandbox stays READY
-      enum: [IMAGE_UNAVAILABLE, START_FAILED, CONTROL_LOST, UNEXPECTED_EXIT]
+        Why a FAILED sandbox failed. Most reasons are something that the service, or its runtime, got wrong.
+        IMAGE_LABELS_TOO_LARGE is different: the image breaks this API's rules, because its labels go over the limits
+        of resolved_image_labels. So the image's author is at fault. It was added in version 1.1.0. A command that
+        reaches a memory or disk limit ends, and its sandbox stays READY
+      enum: [IMAGE_UNAVAILABLE, START_FAILED, CONTROL_LOST, UNEXPECTED_EXIT, IMAGE_LABELS_TOO_LARGE]
     NullableSandboxFailureReason:
       type: string
       nullable: true
       description: A SandboxFailureReason, set only when the sandbox is FAILED
-      enum: [IMAGE_UNAVAILABLE, START_FAILED, CONTROL_LOST, UNEXPECTED_EXIT, null]
+      enum: [IMAGE_UNAVAILABLE, START_FAILED, CONTROL_LOST, UNEXPECTED_EXIT, IMAGE_LABELS_TOO_LARGE, null]
     Isolation:
       type: string
       description: How the runtime keeps the sandbox apart from the host machine
@@ -1001,9 +1010,15 @@ components:
           type: object
           nullable: true
           description: >-
-            The labels of the image at resolved_image_digest, once the image is pulled. A client reads them, for
-            example, to learn how to start the image's program. The service passes them on, and knows nothing of what
-            they mean. At most 256 labels, of at most 65,536 characters each. Added in version 1.1.0
+            The labels in the OCI configuration of the image at resolved_image_digest. An image without labels gives
+            an empty object. Null means that the image wasn't pulled, or that its labels went over the limits below.
+            In the second case, the sandbox is FAILED with IMAGE_LABELS_TOO_LARGE. For example, a client reads the
+            labels to learn how to start the image's program. The service passes them on, and knows nothing of what
+            they mean. The limits: at most 256 labels. A label's name has at most 256 characters, the same bound as an
+            environment variable's name. A label's value has at most 65,536 characters, enough for a long start
+            command. All names and values together hold at most 1 MiB in UTF-8, as a command's output does. A
+            character is a Unicode code point. An image over any of these four limits makes the sandbox FAILED, and
+            the service never cuts or drops a label. Added in version 1.1.0
           maxProperties: 256
           additionalProperties:
             type: string
