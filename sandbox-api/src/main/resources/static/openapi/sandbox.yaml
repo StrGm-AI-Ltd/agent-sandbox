@@ -18,10 +18,11 @@ info:
 
 
     **Controls.** A sandbox starts from an image, pinned by its digest. Its network is closed, except for the hosts that
-    its allowlist names. It has limits on CPU, memory, disk, time and processes. If the service can't apply one of
-    these controls, it refuses to start the sandbox. If a control is lost later, the sandbox stops at once, with its
-    network closed. A sandbox never runs with fewer controls than its request asked for. A sandbox may open one inbound
-    port, which only the host machine reaches.
+    its allowlist names. It has limits on CPU, memory, disk, time and processes. Its commands can't gain privileges, and
+    since version 1.2.0 it has read-only files when its request asks for them. If the service can't apply one of these
+    controls, it refuses to start the sandbox. If a control is lost later, the sandbox stops at once, with its network
+    closed. A sandbox never runs with fewer controls than its request asked for. A sandbox may open one inbound port,
+    which only the host machine reaches.
 
 
     **The workspace.** Every path is resolved inside the workspace, symbolic links included. A path whose resolution
@@ -30,15 +31,21 @@ info:
     checks every entry before it writes any.
 
 
-    **Commands.** A command runs in the sandbox, as an unprivileged user, in the workspace at `/workspace`. No shell
-    runs it, unless its program is a shell. Ending a command ends its whole process group. A sandbox doesn't run its
-    image's entry point, so no command's end ends the sandbox.
+    **Commands.** A command runs in the sandbox, in the workspace at `/workspace`. The service picks the commands' user,
+    which is never root and never the owner of the read-only files. Commands can't gain privileges: they run with no new
+    privileges and no capabilities, and they can't make new user namespaces or mounts. Version 1.2.0 states these rules.
+    No shell runs a command, unless its program is a shell. Ending a command ends its whole process group. A sandbox
+    doesn't run its image's entry point, so no command's end ends the sandbox.
 
 
-    **Read-only files.** A client may place one archive of files at `/read-only`, outside the workspace. The files
-    belong to another user than the commands' user, and nobody has write permission on them. So a command can read
-    them, but can't change, add or remove any. For example, a client places held-out tests there, which the code that
-    they test must not change. Version 1.2.0 added them.
+    **Read-only files.** A client that asks for them when it starts a sandbox may place one archive of files at
+    `/read-only`. That place is outside the workspace, and the files go in before any command starts. No process in the
+    sandbox, root included, can write, rename or remove anything at or under `/read-only`. The service makes
+    `/read-only` itself, so whatever the image has at that path is hidden. Each runtime chooses how to keep this
+    promise, and a runtime that can't keep it refuses to start the sandbox. What it doesn't stop: code can still read
+    the files and copy them. Code that runs in the same command as tests can skip them, change what they do in memory,
+    and set the command's exit code. For example, a client places held-out tests there, which the code that they test
+    must not change. Version 1.2.0 added them.
 
 
     **Evolution.** The service refuses a request field that it doesn't know, with a 400 that names the field. So a
@@ -70,6 +77,8 @@ tags:
     description: Starting, stopping and removing sandboxes
   - name: Workspace
     description: The files inside a sandbox that its commands work on
+  - name: Read-only files
+    description: Files that a sandbox's commands can read, and no process in it can change
   - name: Commands
     description: The commands that run in a sandbox
   - name: Keys
@@ -197,9 +206,10 @@ paths:
     delete:
       tags: [Sandboxes]
       operationId: removeSandbox
-      summary: Remove a sandbox's workspace and keys
+      summary: Remove a sandbox's workspace, read-only files and keys
       description: >-
-        Removing a sandbox that's still STARTING or READY stops it first, with the stop reason CLIENT. Removing keeps
+        Removing a sandbox deletes its workspace, its read-only files and its keys. Removing a sandbox that's still
+        STARTING or READY stops it first, with the stop reason CLIENT. Removing keeps
         the sandbox's state and its reason, and sets its removed_at. Removing a sandbox that's already removed succeeds
         too.
       responses:
@@ -296,16 +306,11 @@ paths:
       summary: Replace the workspace with the files in an archive
       description: >-
         The body is a gzip-compressed tar archive. Its entries follow the workspace's rules, and the service checks
-        every entry before it writes any. The archive's size, and its size once unpacked, count against the sandbox's
-        disk limit. The 400 means INVALID_REQUEST, DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY
+        every entry before it writes any. The archive counts against `disk_bytes`, as its description says. The 400
+        means INVALID_REQUEST, DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY
         or COMMANDS_RUNNING.
       parameters:
-        - name: Repr-Digest
-          in: header
-          required: true
-          description: The archive's SHA-256 digest, as RFC 9530 writes it, with exactly one member
-          schema:
-            $ref: '#/components/schemas/ReprDigest'
+        - $ref: '#/components/parameters/ReprDigest'
       requestBody:
         required: true
         content:
@@ -380,24 +385,24 @@ paths:
     parameters:
       - $ref: '#/components/parameters/SandboxId'
     put:
-      tags: [Workspace]
+      tags: [Read-only files]
       operationId: placeReadOnlyFiles
-      summary: Place files that the sandbox's commands can read but not change
+      summary: Place files that the sandbox's commands can read, and no process in it can change
       description: >-
         The body is a gzip-compressed tar archive, unpacked at `/read-only`. Its entries follow the workspace's rules,
-        with `/read-only` in the workspace's place, and the service checks every entry before it writes any. The files
-        belong to another user than the commands' user, and nobody has write permission on them. So a command can read
-        them, but can't change, add or remove any. A client places them once per sandbox, while it's READY, and they
-        stay until the sandbox is removed. Their size counts against the sandbox's disk limit. A sandbox key can't
-        place them. The 400 means INVALID_REQUEST, DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY
-        or READ_ONLY_FILES_PRESENT. Added in version 1.2.0
+        with `/read-only` in the workspace's place, and the service checks every entry before it writes any. The service
+        sets each entry's owner and mode itself: readable by everyone, with the archive's execute bits, and without ACLs
+        or extended attributes. The archive holds at most 100,000 entries, so a small archive can't use up a file
+        system's inodes, and it counts against `disk_bytes`. It works only on a sandbox whose request asked for
+        read-only files, while it's READY, and before any command has started. The files appear all at once, together
+        with their digest: the hash that names the archive's exact content. A placement that fails leaves nothing and no
+        digest, so the client may send it again. A sandbox that stops during a placement keeps no files. A repeat with
+        the digest that the sandbox already records succeeds, and changes nothing. A sandbox key can't place them. The
+        400 means INVALID_REQUEST, DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY,
+        READ_ONLY_FILES_NOT_REQUESTED, COMMANDS_STARTED, READ_ONLY_FILES_PLACING or READ_ONLY_FILES_PRESENT. Added in
+        version 1.2.0.
       parameters:
-        - name: Repr-Digest
-          in: header
-          required: true
-          description: The archive's SHA-256 digest, as RFC 9530 writes it, with exactly one member
-          schema:
-            $ref: '#/components/schemas/ReprDigest'
+        - $ref: '#/components/parameters/ReprDigest'
       requestBody:
         required: true
         content:
@@ -407,7 +412,7 @@ paths:
               format: binary
       responses:
         '204':
-          description: The files are at `/read-only`, and the sandbox records the archive's digest
+          description: The files are at `/read-only`, and the sandbox records the archive's digest, or already did
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -824,6 +829,13 @@ components:
         response created something. A request that created nothing isn't kept, so its retry runs again.
       schema:
         $ref: '#/components/schemas/IdempotencyKey'
+    ReprDigest:
+      name: Repr-Digest
+      in: header
+      required: true
+      description: The archive's SHA-256 digest, as RFC 9530 writes it, with exactly one member
+      schema:
+        $ref: '#/components/schemas/ReprDigest'
   headers:
     Location:
       description: The address of the resource that the request created
@@ -888,6 +900,11 @@ components:
       pattern: '^(?![/])(?!(.*[/])?\.\.([/]|$)).+$'
       maxLength: 4096
       example: src/main/java/com/example/Ledger.java
+    Sha256Digest:
+      type: string
+      description: A SHA-256 digest in hex, written as OCI writes one
+      pattern: '^sha256:[0-9a-f]{64}$'
+      example: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
     ReprDigest:
       type: string
       description: A SHA-256 digest in RFC 9530's form, with the digest in base64, and no other member
@@ -994,7 +1011,9 @@ components:
         disk_bytes:
           type: integer
           format: int64
-          description: The space for the workspace and anything that its commands write. At least 128 MiB
+          description: >-
+            The space for the workspace, the read-only files and anything that its commands write. An uploaded archive
+            counts with its own size and its size once unpacked. At least 128 MiB
           minimum: 134217728
         time_limit_seconds:
           type: integer
@@ -1046,6 +1065,12 @@ components:
             host machine reaches it, on its loopback interface. No other sandbox or network can reach it
           minimum: 1024
           maximum: 65535
+        read_only_files:
+          type: boolean
+          default: false
+          description: >-
+            Whether the sandbox gets a place at `/read-only` for files that the client places later. A runtime that
+            can't provide it refuses to start the sandbox, with CONTROL_UNAVAILABLE. Added in version 1.2.0
     Sandbox:
       type: object
       required: [sandbox_id, client, state, image_reference, isolation, tls_interception, network_policy, limits,
@@ -1060,17 +1085,20 @@ components:
         image_reference:
           $ref: '#/components/schemas/ImageReference'
         resolved_image_digest:
-          type: string
+          allOf:
+            - $ref: '#/components/schemas/Sha256Digest'
           nullable: true
           description: The digest of the image that ran on this machine's platform, once the image is pulled
-          pattern: '^sha256:[0-9a-f]{64}$'
+        read_only_files:
+          type: boolean
+          description: Whether the sandbox's request asked for read-only files. Added in version 1.2.0
         read_only_files_digest:
-          type: string
+          allOf:
+            - $ref: '#/components/schemas/Sha256Digest'
           nullable: true
           description: >-
-            The SHA-256 digest of the archive placed at `/read-only`, in hex. Null until a client places one. Added in
-            version 1.2.0
-          pattern: '^sha256:[0-9a-f]{64}$'
+            The digest of the archive placed at `/read-only`: the same digest as the request's Repr-Digest, written in
+            hex. Null until a client places one. Added in version 1.2.0
         resolved_image_labels:
           type: object
           nullable: true
@@ -1314,6 +1342,9 @@ components:
         - SANDBOX_NOT_READY
         - COMMANDS_RUNNING
         - IDEMPOTENCY_KEY_IN_USE
+        - READ_ONLY_FILES_NOT_REQUESTED
+        - COMMANDS_STARTED
+        - READ_ONLY_FILES_PLACING
         - READ_ONLY_FILES_PRESENT
         - PAYLOAD_TOO_LARGE
         - UNSUPPORTED_MEDIA_TYPE
@@ -1475,7 +1506,9 @@ components:
       description: >-
         The request can't be taken now. SANDBOX_NOT_READY: the sandbox isn't in a state that takes it.
         COMMANDS_RUNNING: a command is still running. IDEMPOTENCY_KEY_IN_USE: a request with the same idempotency key
-        hasn't finished yet. READ_ONLY_FILES_PRESENT: the sandbox already has its read-only files.
+        hasn't finished yet. READ_ONLY_FILES_NOT_REQUESTED: the sandbox's request didn't ask for read-only files.
+        COMMANDS_STARTED: a command has already started in the sandbox. READ_ONLY_FILES_PLACING: another placement is
+        still running. READ_ONLY_FILES_PRESENT: the sandbox already has other read-only files.
       content:
         application/problem+json:
           schema:
@@ -1487,6 +1520,12 @@ components:
               $ref: '#/components/examples/CommandsRunningProblem'
             idempotencyKeyInUse:
               $ref: '#/components/examples/IdempotencyKeyInUseProblem'
+            readOnlyFilesNotRequested:
+              $ref: '#/components/examples/ReadOnlyFilesNotRequestedProblem'
+            commandsStarted:
+              $ref: '#/components/examples/CommandsStartedProblem'
+            readOnlyFilesPlacing:
+              $ref: '#/components/examples/ReadOnlyFilesPlacingProblem'
             readOnlyFilesPresent:
               $ref: '#/components/examples/ReadOnlyFilesPresentProblem'
     PayloadTooLarge:
@@ -1615,6 +1654,7 @@ components:
         state: STARTING
         image_reference: ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
         resolved_image_digest: null
+        read_only_files: false
         read_only_files_digest: null
         resolved_image_labels: null
         isolation: CONTAINER
@@ -1647,7 +1687,8 @@ components:
         state: READY
         image_reference: ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
         resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
-        read_only_files_digest: null
+        read_only_files: true
+        read_only_files_digest: sha256:6d60e5da371a2bbf3750e76bb0863fb3281fa30c79a79b0e983c469059614219
         resolved_image_labels:
           org.opencontainers.image.title: jdk21
           org.opencontainers.image.version: 21.0.9
@@ -1681,6 +1722,7 @@ components:
         state: STOPPED
         image_reference: ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
         resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
+        read_only_files: false
         read_only_files_digest: null
         resolved_image_labels:
           org.opencontainers.image.title: jdk21
@@ -1717,6 +1759,7 @@ components:
             image_reference: >-
               ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
             resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
+            read_only_files: false
             read_only_files_digest: null
             resolved_image_labels:
               org.opencontainers.image.title: jdk21
@@ -1844,11 +1887,38 @@ components:
         detail: Stop the sandbox, or wait for its commands to end
         code: COMMANDS_RUNNING
         field: null
+    ReadOnlyFilesNotRequestedProblem:
+      summary: Read-only files for a sandbox that didn't ask for them
+      value:
+        type: tag:strgm-ai.com,2026:agent-sandbox:problem:read-only-files-not-requested
+        title: The sandbox's request didn't ask for read-only files
+        status: 409
+        detail: Start a sandbox with read_only_files set to true
+        code: READ_ONLY_FILES_NOT_REQUESTED
+        field: null
+    CommandsStartedProblem:
+      summary: Read-only files after a command has started
+      value:
+        type: tag:strgm-ai.com,2026:agent-sandbox:problem:commands-started
+        title: A command has already started in the sandbox
+        status: 409
+        detail: Place read-only files before the first command
+        code: COMMANDS_STARTED
+        field: null
+    ReadOnlyFilesPlacingProblem:
+      summary: Read-only files while another placement runs
+      value:
+        type: tag:strgm-ai.com,2026:agent-sandbox:problem:read-only-files-placing
+        title: Another placement of read-only files is still running
+        status: 409
+        detail: Wait for the other placement to end, then read the sandbox
+        code: READ_ONLY_FILES_PLACING
+        field: null
     ReadOnlyFilesPresentProblem:
-      summary: A second archive of read-only files for the same sandbox
+      summary: A second, different archive of read-only files for the same sandbox
       value:
         type: tag:strgm-ai.com,2026:agent-sandbox:problem:read-only-files-present
-        title: The sandbox already has its read-only files
+        title: The sandbox already has other read-only files
         status: 409
         detail: A sandbox takes one archive of read-only files. Start a new sandbox for other files
         code: READ_ONLY_FILES_PRESENT

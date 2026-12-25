@@ -31,12 +31,13 @@ been cut short on the way. Send it again.
 
 ### archive-refused
 
-Code `ARCHIVE_REFUSED`. An archive holds an entry that the workspace's rules refuse:
+Code `ARCHIVE_REFUSED`. An archive, for the workspace or for the read-only files, holds an entry that the workspace's
+rules refuse:
 - a hard link, a device, a FIFO or a socket;
 - a setuid or setgid file;
 - a path that leaves the workspace, or a link whose target leaves it.
 
-The service checks every entry before it writes any, so the workspace hasn't changed.
+The service checks every entry before it writes any, so nothing was written.
 
 ### path-outside-workspace
 
@@ -103,10 +104,25 @@ only while it's `READY`. Its workspace stays readable while it's `STOPPED` or `F
 Code `COMMANDS_RUNNING`. A command is still running, so the whole workspace can't be replaced or taken now. Stop the
 sandbox, or wait for its commands to end.
 
+### read-only-files-not-requested
+
+Code `READ_ONLY_FILES_NOT_REQUESTED`. The sandbox's request didn't ask for read-only files, so it has no place for
+them. Start a sandbox with `read_only_files` set to `true`.
+
+### commands-started
+
+Code `COMMANDS_STARTED`. A command has already started in the sandbox, so read-only files can't be placed any more.
+A process left by an earlier command could act on them. Place them before the first command, in a new sandbox.
+
+### read-only-files-placing
+
+Code `READ_ONLY_FILES_PLACING`. Another placement of read-only files is still running in the sandbox. Wait for it to
+end, then read the sandbox: its `read_only_files_digest` says whether the files are in place.
+
 ### read-only-files-present
 
-Code `READ_ONLY_FILES_PRESENT`. The sandbox already has its read-only files, which never change. A sandbox takes one
-archive of them. Start a new sandbox for other files.
+Code `READ_ONLY_FILES_PRESENT`. The sandbox already has other read-only files, which never change. A repeat with the
+same archive succeeds instead. A sandbox takes one archive. Start a new sandbox for other files.
 
 ### idempotency-key-in-use
 
