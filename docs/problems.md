@@ -103,6 +103,11 @@ only while it's `READY`. Its workspace stays readable while it's `STOPPED` or `F
 Code `COMMANDS_RUNNING`. A command is still running, so the whole workspace can't be replaced or taken now. Stop the
 sandbox, or wait for its commands to end.
 
+### read-only-files-present
+
+Code `READ_ONLY_FILES_PRESENT`. The sandbox already has its read-only files, which never change. A sandbox takes one
+archive of them. Start a new sandbox for other files.
+
 ### idempotency-key-in-use
 
 Code `IDEMPOTENCY_KEY_IN_USE`. A request with the same idempotency key hasn't finished yet. Wait, then send it again.

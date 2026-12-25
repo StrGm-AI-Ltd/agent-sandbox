@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agent sandbox API
-  version: 1.1.0
+  version: 1.2.0
   license:
     name: Prosperity Public License 3.0.0
     url: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/LICENSE.md
@@ -33,6 +33,12 @@ info:
     **Commands.** A command runs in the sandbox, as an unprivileged user, in the workspace at `/workspace`. No shell
     runs it, unless its program is a shell. Ending a command ends its whole process group. A sandbox doesn't run its
     image's entry point, so no command's end ends the sandbox.
+
+
+    **Read-only files.** A client may place one archive of files at `/read-only`, outside the workspace. The files
+    belong to another user than the commands' user, and nobody has write permission on them. So a command can read
+    them, but can't change, add or remove any. For example, a client places held-out tests there, which the code that
+    they test must not change. Version 1.2.0 added them.
 
 
     **Evolution.** The service refuses a request field that it doesn't know, with a 400 that names the field. So a
@@ -364,6 +370,58 @@ paths:
           $ref: '#/components/responses/NotAcceptable'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /sandboxes/{sandbox_id}/read-only-files:
+    parameters:
+      - $ref: '#/components/parameters/SandboxId'
+    put:
+      tags: [Workspace]
+      operationId: placeReadOnlyFiles
+      summary: Place files that the sandbox's commands can read but not change
+      description: >-
+        The body is a gzip-compressed tar archive, unpacked at `/read-only`. Its entries follow the workspace's rules,
+        with `/read-only` in the workspace's place, and the service checks every entry before it writes any. The files
+        belong to another user than the commands' user, and nobody has write permission on them. So a command can read
+        them, but can't change, add or remove any. A client places them once per sandbox, while it's READY, and they
+        stay until the sandbox is removed. Their size counts against the sandbox's disk limit. A sandbox key can't
+        place them. The 400 means INVALID_REQUEST, DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY
+        or READ_ONLY_FILES_PRESENT. Added in version 1.2.0
+      parameters:
+        - name: Repr-Digest
+          in: header
+          required: true
+          description: The archive's SHA-256 digest, as RFC 9530 writes it, with exactly one member
+          schema:
+            $ref: '#/components/schemas/ReprDigest'
+      requestBody:
+        required: true
+        content:
+          application/gzip:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: The files are at `/read-only`, and the sandbox records the archive's digest
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SandboxNotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '503':
@@ -1006,6 +1064,13 @@ components:
           nullable: true
           description: The digest of the image that ran on this machine's platform, once the image is pulled
           pattern: '^sha256:[0-9a-f]{64}$'
+        read_only_files_digest:
+          type: string
+          nullable: true
+          description: >-
+            The SHA-256 digest of the archive placed at `/read-only`, in hex. Null until a client places one. Added in
+            version 1.2.0
+          pattern: '^sha256:[0-9a-f]{64}$'
         resolved_image_labels:
           type: object
           nullable: true
@@ -1249,6 +1314,7 @@ components:
         - SANDBOX_NOT_READY
         - COMMANDS_RUNNING
         - IDEMPOTENCY_KEY_IN_USE
+        - READ_ONLY_FILES_PRESENT
         - PAYLOAD_TOO_LARGE
         - UNSUPPORTED_MEDIA_TYPE
         - IDEMPOTENCY_KEY_REUSED
@@ -1409,7 +1475,7 @@ components:
       description: >-
         The request can't be taken now. SANDBOX_NOT_READY: the sandbox isn't in a state that takes it.
         COMMANDS_RUNNING: a command is still running. IDEMPOTENCY_KEY_IN_USE: a request with the same idempotency key
-        hasn't finished yet.
+        hasn't finished yet. READ_ONLY_FILES_PRESENT: the sandbox already has its read-only files.
       content:
         application/problem+json:
           schema:
@@ -1421,6 +1487,8 @@ components:
               $ref: '#/components/examples/CommandsRunningProblem'
             idempotencyKeyInUse:
               $ref: '#/components/examples/IdempotencyKeyInUseProblem'
+            readOnlyFilesPresent:
+              $ref: '#/components/examples/ReadOnlyFilesPresentProblem'
     PayloadTooLarge:
       description: The body is larger than the operation allows, or larger than the sandbox's disk limit
       content:
@@ -1547,6 +1615,7 @@ components:
         state: STARTING
         image_reference: ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
         resolved_image_digest: null
+        read_only_files_digest: null
         resolved_image_labels: null
         isolation: CONTAINER
         tls_interception: true
@@ -1578,6 +1647,7 @@ components:
         state: READY
         image_reference: ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
         resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
+        read_only_files_digest: null
         resolved_image_labels:
           org.opencontainers.image.title: jdk21
           org.opencontainers.image.version: 21.0.9
@@ -1611,6 +1681,7 @@ components:
         state: STOPPED
         image_reference: ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
         resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
+        read_only_files_digest: null
         resolved_image_labels:
           org.opencontainers.image.title: jdk21
           org.opencontainers.image.version: 21.0.9
@@ -1646,6 +1717,7 @@ components:
             image_reference: >-
               ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
             resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
+            read_only_files_digest: null
             resolved_image_labels:
               org.opencontainers.image.title: jdk21
               org.opencontainers.image.version: 21.0.9
@@ -1771,6 +1843,15 @@ components:
         status: 409
         detail: Stop the sandbox, or wait for its commands to end
         code: COMMANDS_RUNNING
+        field: null
+    ReadOnlyFilesPresentProblem:
+      summary: A second archive of read-only files for the same sandbox
+      value:
+        type: tag:strgm-ai.com,2026:agent-sandbox:problem:read-only-files-present
+        title: The sandbox already has its read-only files
+        status: 409
+        detail: A sandbox takes one archive of read-only files. Start a new sandbox for other files
+        code: READ_ONLY_FILES_PRESENT
         field: null
     IdempotencyKeyInUseProblem:
       summary: A retry while the first request is still running

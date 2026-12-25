@@ -6,10 +6,11 @@ It's designed as part of ACE v2: see [ACE v2 Domain Model][design].
 
 ## The API
 
-The sandbox's contract is an OpenAPI document, [`sandbox.yaml`][contract], at version 1.1.0. A client starts a
+The sandbox's contract is an OpenAPI document, [`sandbox.yaml`][contract], at version 1.2.0. A client starts a
 sandbox from an image with a network allowlist and limits. Then it uploads a workspace, runs commands, and reads and
 writes files. Before taking the final workspace, it stops the sandbox. A key issued for one sandbox lets an agent run
-commands and use files there, and nothing else. Each client has a key of its own, and sees only its own sandboxes.
+commands and use files there, and nothing else. A client may also place read-only files, which commands can read but
+not change. Each client has a key of its own, and sees only its own sandboxes.
 [`docs/problems.md`](docs/problems.md) explains each error.
 
 `./gradlew build` validates the document, and generates and compiles the Spring server and client interfaces from it.
