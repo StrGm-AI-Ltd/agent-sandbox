@@ -774,11 +774,13 @@ components:
         format: uri
     RetryAfter:
       description: How many seconds to wait before trying again
+      required: true
       schema:
         type: integer
         minimum: 1
     WwwAuthenticate:
-      description: The scheme that the request must use
+      description: The scheme that the request must use, as RFC 9110 requires on every 401
+      required: true
       schema:
         type: string
       example: Bearer
