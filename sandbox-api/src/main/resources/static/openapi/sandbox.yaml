@@ -907,6 +907,12 @@ components:
       description: A SHA-256 digest in hex, written as OCI writes one
       pattern: '^sha256:[0-9a-f]{64}$'
       example: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
+    NullableSha256Digest:
+      type: string
+      nullable: true
+      description: A Sha256Digest, or null
+      pattern: '^sha256:[0-9a-f]{64}$'
+      example: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
     ReprDigest:
       type: string
       description: A SHA-256 digest in RFC 9530's form, with the digest in base64, and no other member
@@ -1075,6 +1081,11 @@ components:
             can't provide it refuses to start the sandbox, with CONTROL_UNAVAILABLE. Added in version 1.2.0
     Sandbox:
       type: object
+      description: >-
+        A sandbox and its state. resolved_image_digest is the digest of the image that ran on this machine's platform,
+        once the image is pulled. read_only_files_digest is the digest of the archive placed at `/read-only`: the same
+        digest as its request's Repr-Digest, written in hex. It's null until a client places one, and it was added in
+        version 1.2.0
       required: [sandbox_id, client, state, image_reference, isolation, tls_interception, network_policy, limits,
                  created_at, alive_until]
       properties:
@@ -1087,20 +1098,12 @@ components:
         image_reference:
           $ref: '#/components/schemas/ImageReference'
         resolved_image_digest:
-          allOf:
-            - $ref: '#/components/schemas/Sha256Digest'
-          nullable: true
-          description: The digest of the image that ran on this machine's platform, once the image is pulled
+          $ref: '#/components/schemas/NullableSha256Digest'
         read_only_files:
           type: boolean
           description: Whether the sandbox's request asked for read-only files. Added in version 1.2.0
         read_only_files_digest:
-          allOf:
-            - $ref: '#/components/schemas/Sha256Digest'
-          nullable: true
-          description: >-
-            The digest of the archive placed at `/read-only`: the same digest as the request's Repr-Digest, written in
-            hex. Null until a client places one. Added in version 1.2.0
+          $ref: '#/components/schemas/NullableSha256Digest'
         resolved_image_labels:
           type: object
           nullable: true
