@@ -14,6 +14,9 @@ process in the sandbox can change. Each client has a key of its own, and sees on
 [`docs/problems.md`](docs/problems.md) explains each error.
 
 `./gradlew build` validates the document, and generates and compiles the Spring server and client interfaces from it.
+It also runs the tests, and JaCoCo's coverage gate: 90% of lines and 80% of branches. Generated code doesn't count, so
+the gate measures nothing until the first hand-written class. CI sends the coverage report to Codecov. Its
+`codecov/patch` check needs 90% of each pull request's new and changed lines covered.
 
 A response may gain properties in a minor version. So a client's JSON mapper must accept properties that it doesn't
 know. Jackson 3's mappers, Spring's included, accept them by default. Jackson 2's `ObjectMapper` refuses them, so a
