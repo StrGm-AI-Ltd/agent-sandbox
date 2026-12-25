@@ -1470,8 +1470,9 @@ components:
               $ref: '#/components/examples/CommandCannotStartProblem'
     TooManyRequests:
       description: >-
-        The calling key sends requests too fast (RATE_LIMITED), or the sandbox already runs 16 commands
-        (TOO_MANY_COMMANDS)
+        The caller sends requests too fast (RATE_LIMITED), or the sandbox already runs 16 commands (TOO_MANY_COMMANDS).
+        A request with a working key counts only against that key. Requests without a working key share one limit of
+        their own, so a key guesser, such as an agent's code, can't slow a client
       headers:
         Retry-After:
           $ref: '#/components/headers/RetryAfter'

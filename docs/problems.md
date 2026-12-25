@@ -145,8 +145,9 @@ header gives.
 
 ### rate-limited
 
-Code `RATE_LIMITED`. The calling key sends requests too fast. Try again after the seconds that the `Retry-After` header
-gives.
+Code `RATE_LIMITED`. The caller sends requests too fast. A request with a working key counts only against that key.
+Requests without a working key share one limit of their own, so a key guesser, such as an agent's code, can't slow a
+client. Try again after the seconds that the `Retry-After` header gives.
 
 ## 500 and 503: the service
 
