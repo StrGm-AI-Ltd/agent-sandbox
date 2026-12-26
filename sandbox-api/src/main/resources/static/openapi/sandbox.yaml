@@ -1184,8 +1184,11 @@ components:
       type: object
       additionalProperties: false
       description: >-
-        A command to run. Without a working directory, it runs in the workspace's root. The service refuses a program
-        or a working directory that doesn't exist with COMMAND_CANNOT_START, before the command starts
+        A command to run. Without a working directory, it runs in the workspace's root. A program whose name holds a
+        `/` is a path, and a relative one starts from the command's working directory. A bare name, such as `gradle`,
+        is looked up in the directories of `PATH`, as POSIX's `execvp` does. That `PATH` is the command's own, if its
+        `environment` sets one, or else the image's. Without a `PATH`, a bare name isn't found. The service refuses a
+        program or a working directory that doesn't exist with COMMAND_CANNOT_START, before the command starts
       required: [argv]
       properties:
         argv:
