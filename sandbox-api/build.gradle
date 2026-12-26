@@ -105,6 +105,7 @@ def generated = []
 // comment. That changes what the pattern matches: a path check once let `a/../../etc/passwd` through. So a pattern
 // writes a slash as `[/]`, and this check refuses one that doesn't. It reads every pattern through a YAML parser,
 // whatever its quoting, and proves itself on samples of each form, which stay in the build.
+// TODO(#14): move this check, and code-checks' copy, into one shared Gradle plugin
 def unsafePatternsIn
 unsafePatternsIn = { node ->
     if (node instanceof Map) {
@@ -146,6 +147,7 @@ def checkPatterns = tasks.register('checkPatterns') {
 // - a nullable enum without null among its values;
 // - an optional property of a schema that a response uses, if it allows no null: a server may write it as null.
 // It proves itself on samples of each form, and on a document that it must accept. The samples stay in the build.
+// TODO(#14): move this check, and code-checks' copy, into one shared Gradle plugin
 def schemaReferencePrefix = '#/components/schemas/'
 def withoutDescription = { Map schema -> schema.findAll { entry -> entry.key != 'description' } }
 def referencedName = { reference -> reference instanceof String ? reference.tokenize('/').last() : null }
