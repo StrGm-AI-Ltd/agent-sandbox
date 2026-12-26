@@ -907,6 +907,12 @@ components:
       description: A SHA-256 digest in hex, written as OCI writes one
       pattern: '^sha256:[0-9a-f]{64}$'
       example: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
+    NullableSha256Digest:
+      type: string
+      nullable: true
+      description: A Sha256Digest, or null
+      pattern: '^sha256:[0-9a-f]{64}$'
+      example: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
     ReprDigest:
       type: string
       description: A SHA-256 digest in RFC 9530's form, with the digest in base64, and no other member
@@ -954,24 +960,30 @@ components:
         A host named by its role, which each runtime maps to its own route. HOST_MACHINE is the machine that runs the
         sandbox service, such as ACE's recorded endpoint and this API's sandbox address
       enum: [HOST_MACHINE]
+    NullableHostRole:
+      type: string
+      nullable: true
+      description: A HostRole, or null
+      enum: [HOST_MACHINE, null]
     AllowRule:
       type: object
       additionalProperties: false
       description: >-
         One host and one port that the sandbox may connect to, over TCP. A rule names either a host or a role, never
-        both. The service refuses a loopback, link-local, multicast or unspecified address, and a private one unless
-        its configuration allows it
+        both, and the one that it doesn't use is absent or null. The service refuses a loopback, link-local,
+        multicast or unspecified address, and a private one unless its configuration allows it
       required: [port]
       properties:
         host:
           type: string
+          nullable: true
           description: A DNS name with no wildcard, or one IP address. 253 characters is a DNS name's longest form
           pattern: "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?([.][A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$\
             |^[0-9a-fA-F:.]+$"
           maxLength: 253
           example: repo.maven.apache.org
         role:
-          $ref: '#/components/schemas/HostRole'
+          $ref: '#/components/schemas/NullableHostRole'
         port:
           type: integer
           minimum: 1
@@ -1076,7 +1088,7 @@ components:
     Sandbox:
       type: object
       required: [sandbox_id, client, state, image_reference, isolation, tls_interception, network_policy, limits,
-                 created_at, alive_until]
+                 read_only_files, created_at, alive_until]
       properties:
         sandbox_id:
           $ref: '#/components/schemas/SandboxId'
@@ -1088,16 +1100,14 @@ components:
           $ref: '#/components/schemas/ImageReference'
         resolved_image_digest:
           allOf:
-            - $ref: '#/components/schemas/Sha256Digest'
-          nullable: true
+            - $ref: '#/components/schemas/NullableSha256Digest'
           description: The digest of the image that ran on this machine's platform, once the image is pulled
         read_only_files:
           type: boolean
           description: Whether the sandbox's request asked for read-only files. Added in version 1.2.0
         read_only_files_digest:
           allOf:
-            - $ref: '#/components/schemas/Sha256Digest'
-          nullable: true
+            - $ref: '#/components/schemas/NullableSha256Digest'
           description: >-
             The digest of the archive placed at `/read-only`: the same digest as the request's Repr-Digest, written in
             hex. Null until a client places one. Added in version 1.2.0
@@ -1174,8 +1184,11 @@ components:
       type: object
       additionalProperties: false
       description: >-
-        A command to run. Without a working directory, it runs in the workspace's root. The service refuses a program
-        or a working directory that doesn't exist with COMMAND_CANNOT_START, before the command starts
+        A command to run. Without a working directory, it runs in the workspace's root. A program whose name holds a
+        `/` is a path, and a relative one starts from the command's working directory. A bare name, such as `gradle`,
+        is looked up in the directories of `PATH`, as POSIX's `execvp` does. That `PATH` is the command's own, if its
+        `environment` sets one, or else the image's. Without a `PATH`, a bare name isn't found. The service refuses a
+        program or a working directory that doesn't exist with COMMAND_CANNOT_START, before the command starts
       required: [argv]
       properties:
         argv:

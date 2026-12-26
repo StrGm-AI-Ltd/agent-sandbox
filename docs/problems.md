@@ -155,7 +155,9 @@ Waiting won't help.
 
 ### command-cannot-start
 
-Code `COMMAND_CANNOT_START`. The command's program, or its working directory, doesn't exist in the sandbox.
+Code `COMMAND_CANNOT_START`. The command's program, or its working directory, doesn't exist in the sandbox. A
+program given by a bare name, such as `gradle`, is searched for in the directories of `PATH`: the command's own, or
+else the image's. An image without a `PATH` finds no program by a bare name.
 
 ## 429: too many
 
