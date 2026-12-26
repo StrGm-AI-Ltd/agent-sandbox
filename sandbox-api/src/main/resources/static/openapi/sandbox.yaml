@@ -1087,11 +1087,6 @@ components:
             can't provide it refuses to start the sandbox, with CONTROL_UNAVAILABLE. Added in version 1.2.0
     Sandbox:
       type: object
-      description: >-
-        A sandbox and its state. resolved_image_digest is the digest of the image that ran on this machine's platform,
-        once the image is pulled. read_only_files_digest is the digest of the archive placed at `/read-only`: the same
-        digest as its request's Repr-Digest, written in hex. It's null until a client places one, and it was added in
-        version 1.2.0
       required: [sandbox_id, client, state, image_reference, isolation, tls_interception, network_policy, limits,
                  read_only_files, created_at, alive_until]
       properties:
@@ -1104,12 +1099,18 @@ components:
         image_reference:
           $ref: '#/components/schemas/ImageReference'
         resolved_image_digest:
-          $ref: '#/components/schemas/NullableSha256Digest'
+          allOf:
+            - $ref: '#/components/schemas/NullableSha256Digest'
+          description: The digest of the image that ran on this machine's platform, once the image is pulled
         read_only_files:
           type: boolean
           description: Whether the sandbox's request asked for read-only files. Added in version 1.2.0
         read_only_files_digest:
-          $ref: '#/components/schemas/NullableSha256Digest'
+          allOf:
+            - $ref: '#/components/schemas/NullableSha256Digest'
+          description: >-
+            The digest of the archive placed at `/read-only`: the same digest as the request's Repr-Digest, written in
+            hex. Null until a client places one. Added in version 1.2.0
         resolved_image_labels:
           type: object
           nullable: true
