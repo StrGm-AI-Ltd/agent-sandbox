@@ -4,7 +4,7 @@ import org.springframework.boot.gradle.plugin.SpringBootPlugin
 // on this repository's own files, but the fixed versions cost nothing (dealer-deck#186).
 buildscript {
     dependencies {
-        // checkPatterns in sandbox-api reads the OpenAPI document with SnakeYAML
+        // checkPatterns and checkNullableSchemas in sandbox-api read the OpenAPI document with SnakeYAML
         classpath 'org.yaml:snakeyaml:2.6'
         classpath(platform('com.fasterxml.jackson:jackson-bom:2.22.3'))
         constraints {

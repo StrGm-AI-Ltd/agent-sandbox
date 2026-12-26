@@ -1,0 +1,215 @@
+# Samples for checkNullableSchemas. It must refuse each sample under `refused`, and accept each one under `accepted`.
+# Each sample is a document cut down to the problem.
+refused:
+  an enum copy that lost a value:
+    components:
+      schemas:
+        Verdict:
+          type: string
+          enum: [PASSED, FAILED]
+        NullableVerdict:
+          type: string
+          nullable: true
+          enum: [PASSED, null]
+  a copy without nullable:
+    components:
+      schemas:
+        Digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+        NullableDigest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+  a copy with another pattern:
+    components:
+      schemas:
+        Digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+        NullableDigest:
+          type: string
+          nullable: true
+          pattern: '^sha256:[0-9a-f]+$'
+  a copy of no type:
+    components:
+      schemas:
+        NullableDigest:
+          type: string
+          nullable: true
+  nullable beside allOf:
+    components:
+      schemas:
+        Digest:
+          type: string
+        Outcome:
+          type: object
+          properties:
+            digest:
+              nullable: true
+              allOf:
+                - $ref: '#/components/schemas/Digest'
+  nullable beside $ref:
+    components:
+      schemas:
+        Digest:
+          type: string
+        Outcome:
+          type: object
+          properties:
+            digest:
+              nullable: true
+              $ref: '#/components/schemas/Digest'
+  nullable beside oneOf:
+    components:
+      schemas:
+        Outcome:
+          type: object
+          properties:
+            evidence:
+              nullable: true
+              oneOf:
+                - type: string
+                - type: integer
+  nullable beside anyOf:
+    components:
+      schemas:
+        Outcome:
+          type: object
+          properties:
+            evidence:
+              nullable: true
+              anyOf:
+                - type: string
+                - type: integer
+  a nullable enum without null:
+    components:
+      schemas:
+        Outcome:
+          type: object
+          properties:
+            reason:
+              type: string
+              nullable: true
+              enum: [CANCELED, TIMED_OUT]
+  nullable without a type in a list, outside the components:
+    paths:
+      /outcomes:
+        get:
+          parameters:
+            - name: digest
+              in: query
+              schema:
+                nullable: true
+                $ref: '#/components/schemas/Digest'
+  an optional property of a response's schema that allows no null:
+    paths:
+      /checks/{check_id}:
+        get:
+          responses:
+            '200':
+              content:
+                application/json:
+                  schema:
+                    $ref: '#/components/schemas/Check'
+    components:
+      schemas:
+        Check:
+          type: object
+          required: [check_id]
+          properties:
+            check_id:
+              type: string
+            description:
+              type: string
+  an optional property of a schema that a response uses through another schema:
+    paths:
+      /checks:
+        get:
+          responses:
+            '200':
+              $ref: '#/components/responses/CheckList'
+    components:
+      responses:
+        CheckList:
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckList'
+      schemas:
+        CheckList:
+          type: object
+          required: [checks]
+          properties:
+            checks:
+              type: array
+              items:
+                $ref: '#/components/schemas/Check'
+        Check:
+          type: object
+          required: [check_id]
+          properties:
+            check_id:
+              type: string
+            limits:
+              type: object
+              nullable: true
+              properties:
+                memory_bytes:
+                  type: integer
+accepted:
+  every form of a value that allows null, in a response:
+    paths:
+      /checks/{check_id}:
+        get:
+          responses:
+            '200':
+              content:
+                application/json:
+                  schema:
+                    $ref: '#/components/schemas/Check'
+    components:
+      schemas:
+        Digest:
+          type: string
+          description: A digest
+          pattern: '^sha256:[0-9a-f]{64}$'
+        NullableDigest:
+          type: string
+          nullable: true
+          description: A Digest, or null
+          pattern: '^sha256:[0-9a-f]{64}$'
+        Reason:
+          type: string
+          enum: [CANCELED, TIMED_OUT]
+        NullableReason:
+          type: string
+          nullable: true
+          enum: [CANCELED, TIMED_OUT, null]
+        Evidence:
+          type: object
+          nullable: true
+          properties:
+            exit_code:
+              type: integer
+              nullable: true
+        Check:
+          type: object
+          required: [check_id, name]
+          properties:
+            check_id:
+              type: string
+            name:
+              type: string
+            description:
+              type: string
+              nullable: true
+            image_digest:
+              allOf:
+                - $ref: '#/components/schemas/NullableDigest'
+              description: The digest of the image that ran, with a description of its own
+            archive_digest:
+              $ref: '#/components/schemas/NullableDigest'
+            reason:
+              $ref: '#/components/schemas/NullableReason'
+            evidence:
+              $ref: '#/components/schemas/Evidence'

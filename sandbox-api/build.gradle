@@ -54,10 +54,12 @@ def common = [
 // OpenAPI 3.0 lets a schema allow null only in its own `nullable`, so a nullable value of a named type has a copy
 // of that type, Nullable<Type>, with `nullable: true` (and null in its enum). In the code, a nullable enum is the
 // same enum
-def schemas = new Yaml().load(spec.text).components.schemas
-def nullableEnums = schemas
-        .findAll { name, schema -> name.startsWith('Nullable') && schema.enum }
-        .collectEntries { name, schema -> [(name): "com.strgmai.sandbox.api.model.${name - 'Nullable'}".toString()] }
+def nullablePrefix = 'Nullable'
+def generatedModelPackage = 'com.strgmai.sandbox.api.model'
+def specSchemas = new Yaml().load(spec.text).components.schemas
+def nullableEnumClasses = specSchemas
+        .findAll { name, schema -> name.startsWith(nullablePrefix) && schema.enum }
+        .collectEntries { name, schema -> [(name): "$generatedModelPackage.${name - nullablePrefix}".toString()] }
 def generated = []
 
 ['server', 'client'].each { kind ->
@@ -70,15 +72,18 @@ def generated = []
         inputSpec.set(spec)
         outputDir.set(out)
         apiPackage.set("com.strgmai.sandbox.api.${kind}")
-        modelPackage.set('com.strgmai.sandbox.api.model')
+        modelPackage.set(generatedModelPackage)
         invokerPackage.set('com.strgmai.sandbox.api')
         validateSpec.set(true)
-        schemaMappings.set(nullableEnums)
+        schemaMappings.set(nullableEnumClasses)
         // a UTC timestamp is an Instant (the code conventions' §15.13). A binary body, uploaded or downloaded, is an
         // InputStreamResource, so nobody holds a whole workspace in memory. Spring's server converter streams it.
         // Spring's default client converter refuses to, so a client registers one that does, as the README shows
-        typeMappings.set([DateTime: 'Instant', file: 'org.springframework.core.io.InputStreamResource'])
-        importMappings.set([Instant: 'java.time.Instant'])
+        typeMappings.set([DateTime: 'Instant', file: 'InputStreamResource'])
+        importMappings.set([
+                Instant            : 'java.time.Instant',
+                InputStreamResource: 'org.springframework.core.io.InputStreamResource',
+        ])
         // a renamed or removed schema must not leave its old class behind in the jar
         cleanupOutput.set(true)
         if (kind == 'server') {
@@ -134,51 +139,122 @@ def checkPatterns = tasks.register('checkPatterns') {
     }
 }
 
-// A copy Nullable<Type> must stay the same as its type, apart from null, or the two would drift apart unseen. And
-// `nullable` beside `allOf` allows no null: the subschema in allOf refuses it, as an OpenAPI 3.0 validator
-// (openapi-schema-validator 0.9.0) shows. So this check refuses both, and proves itself on samples of each.
+// A value that the document allows to be null must really allow it, for a strict OpenAPI 3.0 validator
+// (openapi-schema-validator 0.9.0, as the samples show). So this check refuses each form of the problem:
+// - a copy Nullable<Type> that differs from its type, apart from null;
+// - `nullable` in a schema without its own `type`, such as beside `$ref`, `allOf`, `oneOf` or `anyOf`;
+// - a nullable enum without null among its values;
+// - an optional property of a schema that a response uses, if it allows no null: a server may write it as null.
+// It proves itself on samples of each form, and on a document that it must accept. The samples stay in the build.
+def schemaReferencePrefix = '#/components/schemas/'
 def withoutDescription = { Map schema -> schema.findAll { entry -> entry.key != 'description' } }
+def referencedName = { reference -> reference instanceof String ? reference.tokenize('/').last() : null }
+def schemaReferencesIn
+schemaReferencesIn = { node ->
+    if (node instanceof Map) {
+        def reference = node['$ref']
+        def ownReference = reference instanceof String && reference.startsWith(schemaReferencePrefix) ?
+                [referencedName(reference)] : []
+        ownReference + node.collectMany { key, value -> schemaReferencesIn(value) }
+    } else if (node instanceof List) {
+        node.collectMany { schemaReferencesIn(it) }
+    } else {
+        []
+    }
+}
 def nullableProblemsIn = { Map document ->
-    def documentSchemas = document.components.schemas
+    def documentSchemas = document.components?.schemas ?: [:]
     def copyProblems = documentSchemas
-            .findAll { name, schema -> name.startsWith('Nullable') }
-            .collect { name, copy ->
-                def base = documentSchemas[name - 'Nullable']
-                def expectedCopy = base == null ? null : base + [nullable: true] +
-                        (base.enum ? [enum: base.enum + [null]] : [:])
+            .findAll { name, schema -> name.startsWith(nullablePrefix) }
+            .collect { name, copySchema ->
+                def baseSchema = documentSchemas[name - nullablePrefix]
+                def expectedCopy = baseSchema == null ? null : baseSchema + [nullable: true] +
+                        (baseSchema.enum ? [enum: baseSchema.enum + [null]] : [:])
                 def copyMatchesBase = expectedCopy != null &&
-                        withoutDescription(expectedCopy) == withoutDescription(copy)
-                copyMatchesBase ? null : "$name isn't ${name - 'Nullable'} with null added"
+                        withoutDescription(expectedCopy) == withoutDescription(copySchema)
+                copyMatchesBase ? null : "$name isn't ${name - nullablePrefix} with null added"
             }
             .findAll()
-    def allOfProblems
-    allOfProblems = { node, path ->
+    def formProblems
+    formProblems = { node, path ->
         if (node instanceof Map) {
-            (node.nullable == true && node.allOf ? ["$path has nullable beside allOf"] : []) +
-                    node.collectMany { key, value -> allOfProblems(value, "$path.$key") }
+            def nullableWithoutType = node.nullable == true && !node.type ?
+                    ["$path has nullable without its own type"] : []
+            def enumWithoutNull = node.nullable == true && node.enum && !node.enum.contains(null) ?
+                    ["$path is a nullable enum without null"] : []
+            nullableWithoutType + enumWithoutNull + node.collectMany { key, value -> formProblems(value, "$path.$key") }
         } else if (node instanceof List) {
-            node.withIndex().collectMany { value, index -> allOfProblems(value, "$path[$index]") }
+            node.withIndex().collectMany { value, index -> formProblems(value, "$path[$index]") }
         } else {
             []
         }
     }
-    copyProblems + allOfProblems(document, '')
+    // the named schemas that a response uses, directly or through another schema
+    def responses = (document.paths ?: [:]).values()
+            .findAll { pathItem -> pathItem instanceof Map }
+            .collectMany { pathItem -> pathItem.values().findAll { operation -> operation instanceof Map } }
+            .collectMany { operation -> (operation.responses ?: [:]).values() }
+            .collect { response ->
+                response['$ref'] ? document.components?.responses?.get(referencedName(response['$ref'])) : response
+            }
+            .findAll()
+    def responseSchemaNames = [] as Set
+    def namesToVisit = schemaReferencesIn(responses*.content) as LinkedList
+    while (namesToVisit) {
+        def name = namesToVisit.removeFirst()
+        if (responseSchemaNames.add(name) && documentSchemas[name]) {
+            namesToVisit.addAll(schemaReferencesIn(documentSchemas[name]))
+        }
+    }
+    def allowsNull = { Map propertySchema ->
+        def onlyReference = propertySchema['$ref'] ?:
+                (propertySchema.allOf?.size() == 1 ? propertySchema.allOf[0]['$ref'] : null)
+        (propertySchema.nullable == true && propertySchema.type) ||
+                documentSchemas[referencedName(onlyReference)]?.nullable == true
+    }
+    def optionalProblemsIn
+    optionalProblemsIn = { Map schema, String path ->
+        def requiredProperties = schema.required ?: []
+        (schema.properties ?: [:])
+                .findAll { property, propertySchema -> propertySchema instanceof Map }
+                .collectMany { property, propertySchema ->
+                    def optionalWithoutNull = !(property in requiredProperties) && !allowsNull(propertySchema) ?
+                            ["$path.$property is optional in a response but allows no null"] : []
+                    optionalWithoutNull +
+                            (propertySchema.properties ? optionalProblemsIn(propertySchema, "$path.$property") : [])
+                }
+    }
+    def optionalProblems = responseSchemaNames
+            .findAll { name -> documentSchemas[name] instanceof Map }
+            .sort()
+            .collectMany { name -> optionalProblemsIn(documentSchemas[name], name) }
+    copyProblems + formProblems(document, '') + optionalProblems
 }
-def nullableSamples = file("$projectDir/build-check-samples/nullable-copies.yaml")
-def checkNullableCopies = tasks.register('checkNullableCopies') {
+def nullableSamples = file("$projectDir/build-check-samples/nullable-schemas.yaml")
+def checkNullableSchemas = tasks.register('checkNullableSchemas') {
     inputs.files(spec, nullableSamples)
     doLast {
         def samples = new Yaml().load(nullableSamples.text)
-        if (!(samples instanceof Map) || samples.isEmpty()) {
-            throw new GradleException("$nullableSamples holds no samples, so checkNullableCopies would prove nothing")
+        def refusedSamples = samples instanceof Map ? samples.refused : null
+        def acceptedSamples = samples instanceof Map ? samples.accepted : null
+        if (!(refusedSamples instanceof Map) || refusedSamples.isEmpty() ||
+                !(acceptedSamples instanceof Map) || acceptedSamples.isEmpty()) {
+            throw new GradleException(
+                    "$nullableSamples needs refused and accepted samples, or checkNullableSchemas proves nothing")
         }
-        def missedSamples = samples.findAll { sampleName, sample -> !nullableProblemsIn(sample) }
+        def missedSamples = refusedSamples.findAll { sampleName, sample -> !nullableProblemsIn(sample) }
         if (missedSamples) {
-            throw new GradleException("checkNullableCopies misses these samples: ${missedSamples.keySet()}")
+            throw new GradleException("checkNullableSchemas misses these samples: ${missedSamples.keySet()}")
+        }
+        def wronglyRefusedSamples = acceptedSamples
+                .collectEntries { sampleName, sample -> [(sampleName): nullableProblemsIn(sample)] }
+                .findAll { sampleName, problems -> problems }
+        if (wronglyRefusedSamples) {
+            throw new GradleException("checkNullableSchemas refuses these good samples: $wronglyRefusedSamples")
         }
         def problems = nullableProblemsIn(new Yaml().load(spec.text))
         if (problems) {
-            throw new GradleException("These nullable values allow no null, or differ from their type: $problems")
+            throw new GradleException("These values allow no null where they should: $problems")
         }
     }
 }
@@ -186,7 +262,7 @@ def checkNullableCopies = tasks.register('checkNullableCopies') {
 sourceSets.main.java.srcDirs += generated
 tasks.named('compileJava') {
     dependsOn checkPatterns
-    dependsOn checkNullableCopies
+    dependsOn checkNullableSchemas
     dependsOn tasks.matching { it.name.startsWith('generate') && it.group == 'openapi' }
 }
 

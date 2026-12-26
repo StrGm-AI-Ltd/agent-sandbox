@@ -960,24 +960,30 @@ components:
         A host named by its role, which each runtime maps to its own route. HOST_MACHINE is the machine that runs the
         sandbox service, such as ACE's recorded endpoint and this API's sandbox address
       enum: [HOST_MACHINE]
+    NullableHostRole:
+      type: string
+      nullable: true
+      description: A HostRole, or null
+      enum: [HOST_MACHINE, null]
     AllowRule:
       type: object
       additionalProperties: false
       description: >-
         One host and one port that the sandbox may connect to, over TCP. A rule names either a host or a role, never
-        both. The service refuses a loopback, link-local, multicast or unspecified address, and a private one unless
-        its configuration allows it
+        both, and the one that it doesn't use is absent or null. The service refuses a loopback, link-local,
+        multicast or unspecified address, and a private one unless its configuration allows it
       required: [port]
       properties:
         host:
           type: string
+          nullable: true
           description: A DNS name with no wildcard, or one IP address. 253 characters is a DNS name's longest form
           pattern: "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?([.][A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$\
             |^[0-9a-fA-F:.]+$"
           maxLength: 253
           example: repo.maven.apache.org
         role:
-          $ref: '#/components/schemas/HostRole'
+          $ref: '#/components/schemas/NullableHostRole'
         port:
           type: integer
           minimum: 1
@@ -1087,7 +1093,7 @@ components:
         digest as its request's Repr-Digest, written in hex. It's null until a client places one, and it was added in
         version 1.2.0
       required: [sandbox_id, client, state, image_reference, isolation, tls_interception, network_policy, limits,
-                 created_at, alive_until]
+                 read_only_files, created_at, alive_until]
       properties:
         sandbox_id:
           $ref: '#/components/schemas/SandboxId'
