@@ -25,6 +25,29 @@ know. Jackson 3's mappers, Spring's included, accept them by default. Jackson 2'
 Jackson 2 client turns its `FAIL_ON_UNKNOWN_PROPERTIES` off. `ResponseEvolutionTest` reads a sandbox with an unknown
 property, and a problem with an unknown code, through Spring's converter.
 
+A workspace travels as an `InputStreamResource`, both ways, so neither side holds a whole workspace in memory. A
+Spring server streams an upload as it is. Spring's `RestClient` doesn't stream a download: its default converter
+refuses with `HttpMessageNotReadableException`. So a client registers a converter that streams, and closes each
+download's stream once it has read it:
+
+```java
+RestClient restClient = RestClient.builder()
+        .baseUrl(sandboxServiceAddress)
+        .configureMessageConverters(converters -> converters
+                .addCustomConverter(new ResourceHttpMessageConverter(true)))
+        .build();
+WorkspaceApi workspaceApi = HttpServiceProxyFactory.builderFor(RestClientAdapter.create(restClient))
+        .build()
+        .createClient(WorkspaceApi.class);
+try (InputStream archive = workspaceApi.getWorkspace(sandboxId).getBody().getInputStream()) {
+    Files.copy(archive, workspaceFile);
+}
+```
+
+A client's upload has no `Content-Length`, so it's sent in chunks. `ClientStreamingTest` drives the generated client
+both ways against a local HTTP server. `ServerStreamingTest` shows that Spring's server converter hands over an
+upload's own stream.
+
 The `sandbox-api` jar holds the document, the problems page and the generated code, at the contract's version. The
 build needs Java 21.
 

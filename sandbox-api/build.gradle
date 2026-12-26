@@ -74,8 +74,9 @@ def generated = []
         invokerPackage.set('com.strgmai.sandbox.api')
         validateSpec.set(true)
         schemaMappings.set(nullableEnums)
-        // a UTC timestamp is an Instant (the code conventions' §15.13). An upload is an InputStreamResource, the one
-        // type that Spring's ResourceHttpMessageConverter streams; it reads any other Resource into memory
+        // a UTC timestamp is an Instant (the code conventions' §15.13). A binary body, uploaded or downloaded, is an
+        // InputStreamResource, so nobody holds a whole workspace in memory. Spring's server converter streams it.
+        // Spring's default client converter refuses to, so a client registers one that does, as the README shows
         typeMappings.set([DateTime: 'Instant', file: 'org.springframework.core.io.InputStreamResource'])
         importMappings.set([Instant: 'java.time.Instant'])
         // a renamed or removed schema must not leave its old class behind in the jar
