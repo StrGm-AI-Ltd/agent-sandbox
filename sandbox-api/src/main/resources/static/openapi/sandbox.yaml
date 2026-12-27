@@ -48,6 +48,12 @@ info:
     must not change. Version 1.2.0 added them.
 
 
+    **Stalled requests.** The service closes a request whose body sends no bytes for the configured idle time, 60
+    seconds by default. The client then gets no answer, as when its connection drops. The request ends as one
+    whose connection dropped. So a connection that ends without a signal holds an upload for at most the idle time.
+    That holds for a workspace and for read-only files.
+
+
     **Evolution.** The service refuses a request field that it doesn't know, with a 400 that names the field. So a
     client that sends a newer control gets either that control or an error. A response's enum may gain values in a minor
     version, and a client treats a value that it doesn't know as unknown.
