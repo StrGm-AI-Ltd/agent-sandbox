@@ -59,6 +59,19 @@ info:
     log records each request that it closes this way, with its key's sandbox. Version 1.2.0 states it.
 
 
+    **Slow senders.** A request's body must arrive whole within the time for one request body. The operator configures
+    that time, 10 minutes by default. A body that takes longer gets 408 with REQUEST_TIMEOUT, and changes nothing. One
+    sandbox key has at most 4 bodies arriving at once, and another gets 429 with RATE_LIMITED. Service keys have no such
+    cap. A request's headers must arrive within the header time, 10 seconds by default. A connection whose headers come
+    late is closed without an answer. So is a connection that starts no request within the idle time. A request without
+    a working key, or over its rate limit, gets its answer before the service reads its body. The service then closes
+    the connection. The sandboxes' address holds at most 256 connections, and one sandbox holds at most 16 of them. Each
+    sandbox reaches the service from an address of its own, so the service knows each connection's sandbox. A connection
+    over either cap is closed at once, without an answer. The operator configures both caps. The service refuses to
+    start when the time for one request body isn't longer than the idle time. It also refuses to start when any of these
+    bounds isn't positive. Version 1.2.0 states it.
+
+
     **Evolution.** The service refuses a request field that it doesn't know, with a 400 that names the field. So a
     client that sends a newer control gets either that control or an error. A response's enum may gain values in a minor
     version, and a client treats a value that it doesn't know as unknown.
@@ -320,8 +333,9 @@ paths:
       description: >-
         The body is a gzip-compressed tar archive. Its entries follow the workspace's rules, and the service checks
         every entry before it writes any. The archive counts against `disk_bytes`, as its description says. A
-        replacement whose body doesn't arrive whole changes nothing: the old workspace stays. The 400 means
-        INVALID_REQUEST, DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY or COMMANDS_RUNNING.
+        replacement whose body doesn't arrive whole changes nothing: the old workspace stays. A new replacement while
+        another is still arriving ends that one, which changes nothing, and then starts. The 400 means INVALID_REQUEST,
+        DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY or COMMANDS_RUNNING.
       parameters:
         - $ref: '#/components/parameters/ReprDigest'
       requestBody:
@@ -1570,8 +1584,9 @@ components:
               $ref: '#/components/examples/ReadOnlyFilesPresentProblem'
     RequestTimeout:
       description: >-
-        No byte of the request's body arrived within the service's idle time, so it closed the request. The request
-        changed nothing. A client whose network failed gets no answer at all
+        No byte of the request's body arrived within the service's idle time, or the whole body didn't arrive within the
+        time for one request body. So the service closed the request, which changed nothing. A client whose network
+        failed gets no answer at all
       content:
         application/problem+json:
           schema:
@@ -1630,9 +1645,10 @@ components:
               $ref: '#/components/examples/CommandCannotStartProblem'
     TooManyRequests:
       description: >-
-        The caller sends requests too fast (RATE_LIMITED), or the sandbox already runs 16 commands (TOO_MANY_COMMANDS).
-        A request with a working key counts only against that key. Requests without a working key share one limit of
-        their own, so a key guesser, such as an agent's code, can't slow a client
+        RATE_LIMITED: the caller sends requests too fast, or one sandbox key has too many waits or bodies open.
+        TOO_MANY_COMMANDS: the sandbox already runs 16 commands. A request with a working key counts only against that
+        key. Requests without a working key share one limit of their own. So a key guesser, such as an agent's code,
+        can't use up a client's limit. The caps on connections bound what it can hold open
       headers:
         Retry-After:
           $ref: '#/components/headers/RetryAfter'

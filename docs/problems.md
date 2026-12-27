@@ -96,8 +96,9 @@ Code `UNSUPPORTED_MEDIA_TYPE`. The body's media type isn't the one that the oper
 
 ### request-timeout
 
-Code `REQUEST_TIMEOUT`. No byte of the request's body arrived within the service's idle time, which the API's overview
-defines. The service closed the connection, and the request changed nothing. Send the request again.
+Code `REQUEST_TIMEOUT`. No byte of the request's body arrived within the service's idle time, or the whole body didn't
+arrive within the time for one request body. The API's overview defines both. The service closed the connection, and
+the request changed nothing. Send the request again.
 
 ## 409: not now
 
@@ -176,9 +177,10 @@ header gives.
 
 ### rate-limited
 
-Code `RATE_LIMITED`. The caller sends requests too fast. A request with a working key counts only against that key.
-Requests without a working key share one limit of their own, so a key guesser, such as an agent's code, can't slow a
-client. Try again after the seconds that the `Retry-After` header gives.
+Code `RATE_LIMITED`. The caller sends requests too fast, or one sandbox key has too many waits or bodies open. A
+request with a working key counts only against that key. Requests without a working key share one limit of their
+own. So a key guesser, such as an agent's code, can't use up a client's limit. Try again after the seconds that
+the `Retry-After` header gives.
 
 ## 500 and 503: the service
 
