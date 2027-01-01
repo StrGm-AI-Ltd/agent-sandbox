@@ -49,14 +49,49 @@ info:
 
 
     **The idle time.** The idle time is how long the service waits for the next byte of a request's body. The
-    operator configures it, 60 seconds by default. It counts only while the service waits for that byte. So it
-    doesn't apply to a request without a body, to a wait, or to the service's own work after the body ends. If no
+    operator configures it, 60 seconds by default. It counts while the service waits for that byte. It also counts
+    while an open connection waits for its next request. A connection that starts none within it closes without an
+    answer. It doesn't apply to a wait, or to the service's own work after a body ends. If no
     byte comes within the idle time, the service answers 408 with REQUEST_TIMEOUT and closes the connection. A
     connection drops when it ends before the whole body arrives, for example when the client's network fails. Then
     no answer reaches the client at all. Either way, the request changes nothing: the workspace, a file and the
     read-only files stay as they were. So if the client's network fails during an upload, the upload stays open for
     at most the idle time after its last byte. The service refuses to start when the idle time isn't positive. Its
     log records each request that it closes this way, with its key's sandbox. Version 1.2.0 states it.
+
+
+    **Slow senders.** Code in a sandbox can reach this API. So the service bounds how slowly a request may arrive, and
+    how many connections a sandbox holds. The operator configures each bound below. The service refuses to start when
+    one isn't positive. Version 1.2.0 states them.
+
+
+    **Bodies.** A request's body must arrive whole within the time for one request body, counted from the end of its
+    headers. That time is 10 minutes by default. The service refuses to start when it isn't longer than the idle time. A
+    body that takes longer gets 408 with REQUEST_TIMEOUT, and changes nothing. One sandbox key has at most 4 bodies
+    arriving at once, by default. A fifth body from that key gets 429 with RATE_LIMITED. Service keys have no such cap.
+
+
+    **Headers.** Each byte of a request's line and headers must come within the header time of the one before, 10
+    seconds by default. Headers that come late close the connection without an answer. The line and headers hold at most
+    16 KiB, or the request gets 431 with REQUEST_HEADERS_TOO_LARGE.
+
+
+    **Refusals.** The request's line and headers decide some refusals, such as a 401, a 404 or a 429. Each of those
+    comes before the service reads the body, and then the service closes the connection. A client that is still sending
+    may see the connection reset before it reads the answer. It treats the reset as a lost answer. A client may send
+    `Expect: 100-continue` with a body, so that a refusal comes before the body.
+
+
+    **Sandbox ports.** A sandbox whose allowlist names HOST_MACHINE on port 8091 gets a sandbox port. That's a port of
+    its own on the host machine, where it reaches this API. Its network allows that port in place of 8091, and no other
+    port of this API. The sandbox finds its port in its SANDBOX_API_PORT environment variable. The operator configures
+    the range of sandbox ports. When none is free, the sandbox's creation gets 503 with NO_CAPACITY.
+
+
+    A sandbox port holds at most 16 connections at once, by default. A further connection waits until one of them
+    closes. So one sandbox's code can hold only its own sandbox's connections. Sandbox ports never take capacity from
+    the service's own address, which its clients use. A sandbox's port closes, with its connections, when the sandbox
+    stops. The service's log records each connection that it closes for a bound, with its sandbox.
 
 
     **Evolution.** The service refuses a request field that it doesn't know, with a 400 that names the field. So a
@@ -74,13 +109,15 @@ info:
 servers:
   - url: http://localhost:8090
     description: The sandbox service, for its clients. It listens on the local machine only
-  - url: http://{host_machine}:8091
+  - url: http://{host_machine}:{sandbox_port}
     description: >-
-      The address that sandboxes reach, for sandbox keys only. A sandbox finds the host machine's address in its
-      SANDBOX_HOST_MACHINE environment variable
+      A sandbox's own address for this API, for sandbox keys only. A sandbox finds the host machine's address in its
+      SANDBOX_HOST_MACHINE environment variable, and its sandbox port in SANDBOX_API_PORT
     variables:
       host_machine:
         default: host.sandbox.internal
+      sandbox_port:
+        default: '8100'
 security:
   - serviceKey: []
 tags:
@@ -149,6 +186,8 @@ paths:
           $ref: '#/components/responses/Unprocessable'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         '500':
@@ -185,6 +224,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /sandboxes/{sandbox_id}:
@@ -214,6 +255,8 @@ paths:
           $ref: '#/components/responses/SandboxNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
     delete:
@@ -238,6 +281,8 @@ paths:
           $ref: '#/components/responses/SandboxNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         '500':
@@ -274,6 +319,8 @@ paths:
           $ref: '#/components/responses/SandboxNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         '500':
@@ -308,6 +355,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /sandboxes/{sandbox_id}/workspace:
@@ -320,8 +369,11 @@ paths:
       description: >-
         The body is a gzip-compressed tar archive. Its entries follow the workspace's rules, and the service checks
         every entry before it writes any. The archive counts against `disk_bytes`, as its description says. A
-        replacement whose body doesn't arrive whole changes nothing: the old workspace stays. The 400 means
-        INVALID_REQUEST, DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY or COMMANDS_RUNNING.
+        replacement whose body doesn't arrive whole changes nothing: the old workspace stays.
+        Suppose a replacement's body is still arriving when a new replacement comes. The service ends the earlier one,
+        which keeps nothing and gets no answer. Then the new replacement goes ahead. A replacement that comes while an
+        earlier one is still being written waits for it to end, then goes ahead. The 400 means INVALID_REQUEST,
+        DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY or COMMANDS_RUNNING.
       parameters:
         - $ref: '#/components/parameters/ReprDigest'
       requestBody:
@@ -352,6 +404,8 @@ paths:
           $ref: '#/components/responses/UnsupportedMediaType'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         '500':
@@ -392,6 +446,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         '500':
@@ -412,9 +468,12 @@ paths:
         read-only files, while it's READY, and before any command has started. The files appear all at once, together
         with their digest: the hash that names the archive's exact content. A placement that fails leaves nothing and no
         digest, so the client may send it again. A sandbox that stops during a placement keeps no files. A repeat with
-        the digest that the sandbox already records succeeds, and changes nothing. A sandbox key can't place them. The
+        the digest that the sandbox already records succeeds, and changes nothing.
+        A new placement ends one whose body is still arriving, which keeps nothing and gets no answer. A placement
+        that comes while an earlier one is still being written waits for it to end. Then it answers as a repeat would.
+        A sandbox key can't place them. The
         400 means INVALID_REQUEST, DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY,
-        READ_ONLY_FILES_NOT_REQUESTED, COMMANDS_STARTED, READ_ONLY_FILES_PLACING or READ_ONLY_FILES_PRESENT. Added in
+        READ_ONLY_FILES_NOT_REQUESTED, COMMANDS_STARTED or READ_ONLY_FILES_PRESENT. Added in
         version 1.2.0.
       parameters:
         - $ref: '#/components/parameters/ReprDigest'
@@ -446,6 +505,8 @@ paths:
           $ref: '#/components/responses/UnsupportedMediaType'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         '500':
@@ -486,6 +547,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
     put:
@@ -527,6 +590,8 @@ paths:
           $ref: '#/components/responses/UnsupportedMediaType'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /sandboxes/{sandbox_id}/commands:
@@ -589,6 +654,8 @@ paths:
           $ref: '#/components/responses/Unprocessable'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
     get:
@@ -625,6 +692,8 @@ paths:
           $ref: '#/components/responses/SandboxNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /sandboxes/{sandbox_id}/commands/{command_id}:
@@ -673,6 +742,8 @@ paths:
           $ref: '#/components/responses/CommandNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /sandboxes/{sandbox_id}/commands/{command_id}/kill:
@@ -706,6 +777,8 @@ paths:
           $ref: '#/components/responses/CommandNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /sandboxes/{sandbox_id}/keys:
@@ -757,6 +830,8 @@ paths:
           $ref: '#/components/responses/UnsupportedMediaType'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
     get:
@@ -780,6 +855,8 @@ paths:
           $ref: '#/components/responses/SandboxNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
   /sandboxes/{sandbox_id}/keys/{sandbox_key_id}:
@@ -808,6 +885,8 @@ paths:
           $ref: '#/components/responses/SandboxKeyNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '431':
+          $ref: '#/components/responses/RequestHeadersTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
 components:
@@ -995,7 +1074,8 @@ components:
       description: >-
         One host and one port that the sandbox may connect to, over TCP. A rule names either a host or a role, never
         both, and the one that it doesn't use is absent or null. The service refuses a loopback, link-local,
-        multicast or unspecified address, and a private one unless its configuration allows it
+        multicast or unspecified address, and a private one unless its configuration allows it. A rule for
+        HOST_MACHINE on port 8091 gives the sandbox its sandbox port instead, as the overview says
       required: [port]
       properties:
         host:
@@ -1384,7 +1464,6 @@ components:
         - IDEMPOTENCY_KEY_IN_USE
         - READ_ONLY_FILES_NOT_REQUESTED
         - COMMANDS_STARTED
-        - READ_ONLY_FILES_PLACING
         - READ_ONLY_FILES_PRESENT
         - PAYLOAD_TOO_LARGE
         - UNSUPPORTED_MEDIA_TYPE
@@ -1394,6 +1473,7 @@ components:
         - COMMAND_CANNOT_START
         - TOO_MANY_COMMANDS
         - RATE_LIMITED
+        - REQUEST_HEADERS_TOO_LARGE
         - NO_CAPACITY
         - RUNTIME_UNAVAILABLE
         - INTERNAL_ERROR
@@ -1547,8 +1627,8 @@ components:
         The request can't be taken now. SANDBOX_NOT_READY: the sandbox isn't in a state that takes it.
         COMMANDS_RUNNING: a command is still running. IDEMPOTENCY_KEY_IN_USE: a request with the same idempotency key
         hasn't finished yet. READ_ONLY_FILES_NOT_REQUESTED: the sandbox's request didn't ask for read-only files.
-        COMMANDS_STARTED: a command has already started in the sandbox. READ_ONLY_FILES_PLACING: another placement is
-        still running. READ_ONLY_FILES_PRESENT: the sandbox already has other read-only files.
+        COMMANDS_STARTED: a command has already started in the sandbox. READ_ONLY_FILES_PRESENT: the sandbox already
+        has other read-only files.
       content:
         application/problem+json:
           schema:
@@ -1564,14 +1644,13 @@ components:
               $ref: '#/components/examples/ReadOnlyFilesNotRequestedProblem'
             commandsStarted:
               $ref: '#/components/examples/CommandsStartedProblem'
-            readOnlyFilesPlacing:
-              $ref: '#/components/examples/ReadOnlyFilesPlacingProblem'
             readOnlyFilesPresent:
               $ref: '#/components/examples/ReadOnlyFilesPresentProblem'
     RequestTimeout:
       description: >-
-        No byte of the request's body arrived within the service's idle time, so it closed the request. The request
-        changed nothing. A client whose network failed gets no answer at all
+        No byte of the request's body arrived within the service's idle time, or the whole body didn't arrive within the
+        time for one request body. So the service closed the request. The request changed nothing. A client whose
+        network failed gets no answer at all
       content:
         application/problem+json:
           schema:
@@ -1630,9 +1709,11 @@ components:
               $ref: '#/components/examples/CommandCannotStartProblem'
     TooManyRequests:
       description: >-
-        The caller sends requests too fast (RATE_LIMITED), or the sandbox already runs 16 commands (TOO_MANY_COMMANDS).
-        A request with a working key counts only against that key. Requests without a working key share one limit of
-        their own, so a key guesser, such as an agent's code, can't slow a client
+        RATE_LIMITED: the caller sends requests too fast, or the caller's sandbox key has too many waits or bodies
+        open.
+        TOO_MANY_COMMANDS: the sandbox already runs 16 commands. A request with a working key counts only against that
+        key. Requests without a working key share one limit of their own. So a key guesser, such as an agent's code,
+        can't use up a client's limit. It can still hold the 16 connections of its own sandbox port
       headers:
         Retry-After:
           $ref: '#/components/headers/RetryAfter'
@@ -1647,10 +1728,25 @@ components:
             detail: A sandbox runs at most 16 commands at once
             code: TOO_MANY_COMMANDS
             field: null
+    RequestHeadersTooLarge:
+      description: >-
+        The request's line and headers hold more than 16 KiB. So the service refused the request before it read the
+        body, and closed the connection
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: tag:strgm-ai.com,2026:agent-sandbox:problem:request-headers-too-large
+            title: The request's headers are too large
+            status: 431
+            detail: The request's line and headers hold at most 16 KiB
+            code: REQUEST_HEADERS_TOO_LARGE
+            field: null
     ServiceUnavailable:
       description: >-
-        The machine has no room for another sandbox now (NO_CAPACITY), or the runtime that runs sandboxes doesn't answer
-        (RUNTIME_UNAVAILABLE). Both can succeed later
+        The machine has no room for another sandbox now, or no sandbox port is free (NO_CAPACITY). Or the runtime that
+        runs sandboxes doesn't answer (RUNTIME_UNAVAILABLE). Both can succeed later
       headers:
         Retry-After:
           $ref: '#/components/headers/RetryAfter'
@@ -1960,15 +2056,6 @@ components:
         status: 409
         detail: Place read-only files before the first command
         code: COMMANDS_STARTED
-        field: null
-    ReadOnlyFilesPlacingProblem:
-      summary: Read-only files while another placement runs
-      value:
-        type: tag:strgm-ai.com,2026:agent-sandbox:problem:read-only-files-placing
-        title: Another placement of read-only files is still running
-        status: 409
-        detail: Wait for the other placement to end, then read the sandbox
-        code: READ_ONLY_FILES_PLACING
         field: null
     ReadOnlyFilesPresentProblem:
       summary: A second, different archive of read-only files for the same sandbox
