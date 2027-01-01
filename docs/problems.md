@@ -92,6 +92,13 @@ Code `NOT_ACCEPTABLE`. The request's `Accept` header allows none of the operatio
 
 Code `UNSUPPORTED_MEDIA_TYPE`. The body's media type isn't the one that the operation takes.
 
+## 408: the body stopped
+
+### request-timeout
+
+Code `REQUEST_TIMEOUT`. No byte of the request's body arrived within the service's idle time, which the API's overview
+defines. The service closed the connection, and the request changed nothing. Send the request again.
+
 ## 409: not now
 
 ### sandbox-not-ready
@@ -117,7 +124,8 @@ A process left by an earlier command could act on them. Place them before the fi
 ### read-only-files-placing
 
 Code `READ_ONLY_FILES_PLACING`. Another placement of read-only files is still running in the sandbox. Wait for it to
-end, then read the sandbox: its `read_only_files_digest` says whether the files are in place.
+end, then read the sandbox: its `read_only_files_digest` says whether the files are in place. A placement whose
+connection dropped ends at most the idle time after its last byte.
 
 ### read-only-files-present
 

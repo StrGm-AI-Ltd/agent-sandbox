@@ -48,6 +48,17 @@ info:
     must not change. Version 1.2.0 added them.
 
 
+    **The idle time.** The idle time is how long the service waits for the next byte of a request's body. The
+    operator configures it, 60 seconds by default. It counts only while the service waits for that byte. So it
+    doesn't apply to a request without a body, to a wait, or to the service's own work after the body ends. If no
+    byte comes within the idle time, the service answers 408 with REQUEST_TIMEOUT and closes the connection. A
+    connection drops when it ends before the whole body arrives, for example when the client's network fails. Then
+    no answer reaches the client at all. Either way, the request changes nothing: the workspace, a file and the
+    read-only files stay as they were. So if the client's network fails during an upload, the upload stays open for
+    at most the idle time after its last byte. The service refuses to start when the idle time isn't positive. Its
+    log records each request that it closes this way, with its key's sandbox. Version 1.2.0 states it.
+
+
     **Evolution.** The service refuses a request field that it doesn't know, with a 400 that names the field. So a
     client that sends a newer control gets either that control or an error. A response's enum may gain values in a minor
     version, and a client treats a value that it doesn't know as unknown.
@@ -128,6 +139,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+        '408':
+          $ref: '#/components/responses/RequestTimeout'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
@@ -306,9 +319,9 @@ paths:
       summary: Replace the workspace with the files in an archive
       description: >-
         The body is a gzip-compressed tar archive. Its entries follow the workspace's rules, and the service checks
-        every entry before it writes any. The archive counts against `disk_bytes`, as its description says. The 400
-        means INVALID_REQUEST, DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY
-        or COMMANDS_RUNNING.
+        every entry before it writes any. The archive counts against `disk_bytes`, as its description says. A
+        replacement whose body doesn't arrive whole changes nothing: the old workspace stays. The 400 means
+        INVALID_REQUEST, DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY or COMMANDS_RUNNING.
       parameters:
         - $ref: '#/components/parameters/ReprDigest'
       requestBody:
@@ -331,6 +344,8 @@ paths:
           $ref: '#/components/responses/SandboxNotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '408':
+          $ref: '#/components/responses/RequestTimeout'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
@@ -423,6 +438,8 @@ paths:
           $ref: '#/components/responses/SandboxNotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '408':
+          $ref: '#/components/responses/RequestTimeout'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
@@ -476,7 +493,8 @@ paths:
       operationId: writeFile
       summary: Write one regular file in the workspace, creating its directories
       description: >-
-        A file holds at most 64 MiB, and counts against the sandbox's disk limit. It works only in READY. The 400 means
+        A file holds at most 64 MiB, and counts against the sandbox's disk limit. It works only in READY. A write
+        whose body doesn't arrive whole changes nothing: the old file stays, or no file appears. The 400 means
         INVALID_REQUEST or PATH_OUTSIDE_WORKSPACE. The 409 means SANDBOX_NOT_READY.
       security:
         - serviceKey: []
@@ -501,6 +519,8 @@ paths:
           $ref: '#/components/responses/SandboxNotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '408':
+          $ref: '#/components/responses/RequestTimeout'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
@@ -559,6 +579,8 @@ paths:
           $ref: '#/components/responses/SandboxNotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '408':
+          $ref: '#/components/responses/RequestTimeout'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
@@ -727,6 +749,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/SandboxNotFound'
+        '408':
+          $ref: '#/components/responses/RequestTimeout'
         '409':
           $ref: '#/components/responses/Conflict'
         '415':
@@ -1354,6 +1378,7 @@ components:
         - NOT_FOUND
         - METHOD_NOT_ALLOWED
         - NOT_ACCEPTABLE
+        - REQUEST_TIMEOUT
         - SANDBOX_NOT_READY
         - COMMANDS_RUNNING
         - IDEMPOTENCY_KEY_IN_USE
@@ -1543,6 +1568,21 @@ components:
               $ref: '#/components/examples/ReadOnlyFilesPlacingProblem'
             readOnlyFilesPresent:
               $ref: '#/components/examples/ReadOnlyFilesPresentProblem'
+    RequestTimeout:
+      description: >-
+        No byte of the request's body arrived within the service's idle time, so it closed the request. The request
+        changed nothing. A client whose network failed gets no answer at all
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: tag:strgm-ai.com,2026:agent-sandbox:problem:request-timeout
+            title: The body stopped arriving
+            status: 408
+            detail: No byte of the body arrived for 60 seconds
+            code: REQUEST_TIMEOUT
+            field: null
     PayloadTooLarge:
       description: The body is larger than the operation allows, or larger than the sandbox's disk limit
       content:
