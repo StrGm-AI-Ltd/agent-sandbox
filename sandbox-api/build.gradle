@@ -26,6 +26,7 @@ dependencies {
     testImplementation 'org.assertj:assertj-core'
     testImplementation 'org.hibernate.validator:hibernate-validator'
     testImplementation 'tools.jackson.core:jackson-databind'
+    testImplementation 'tools.jackson.dataformat:jackson-dataformat-yaml'
     testRuntimeOnly 'org.apache.tomcat.embed:tomcat-embed-el'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

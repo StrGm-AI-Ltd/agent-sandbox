@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agent sandbox API
-  version: 1.2.0
+  version: 1.3.0
   license:
     name: Prosperity Public License 3.0.0
     url: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/LICENSE.md
@@ -38,14 +38,19 @@ info:
     doesn't run its image's entry point, so no command's end ends the sandbox.
 
 
-    **Read-only files.** A client that asks for them when it starts a sandbox may place one archive of files at
-    `/read-only`. That place is outside the workspace, and the files go in before any command starts. No process in the
-    sandbox, root included, can write, rename or remove anything at or under `/read-only`. The service makes
-    `/read-only` itself, so whatever the image has at that path is hidden. Each runtime chooses how to keep this
-    promise, and a runtime that can't keep it refuses to start the sandbox. What it doesn't stop: code can still read
-    the files and copy them. Code that runs in the same command as tests can skip them, change what they do in memory,
-    and set the command's exit code. For example, a client places held-out tests there, which the code that they test
-    must not change. Version 1.2.0 added them.
+    **Read-only files.** A client may name up to four read-only places when it starts a sandbox, and place one archive
+    of files at each. Each place is one folder directly under `/`, and `read_only_files: true` names `/read-only`. The
+    files go in before any command starts, and no command starts until every place has its archive. No process in the
+    sandbox, root included, can write, rename or remove anything at or under a read-only place. The service makes each
+    place itself, so a folder that the image has at that path is hidden. An image with a link or a file there makes the
+    sandbox FAILED, with IMAGE_BLOCKS_READ_ONLY_PLACE.
+
+
+    Each runtime chooses how to keep this promise, and a runtime that can't keep it refuses to start the sandbox. What
+    it doesn't stop: code can still read the files and copy them. Code that runs in the same command as tests can skip
+    them, change what they do in memory, and set the command's exit code. For example, a client places held-out tests
+    there, which the code that they test must not change. Version 1.2.0 added them, and version 1.3.0 added places that
+    the client names.
 
 
     **The idle time.** The idle time is how long the service waits for the next byte of a request's body. The
@@ -155,6 +160,8 @@ paths:
                 $ref: '#/components/examples/TaskSandboxRequest'
               agentSandbox:
                 $ref: '#/components/examples/AgentSandboxRequest'
+              comparisonSandbox:
+                $ref: '#/components/examples/ComparisonSandboxRequest'
       responses:
         '201':
           description: The sandbox is starting
@@ -460,23 +467,33 @@ paths:
       operationId: placeReadOnlyFiles
       summary: Place files that the sandbox's commands can read, and no process in it can change
       description: >-
-        The body is a gzip-compressed tar archive, unpacked at `/read-only`. Its entries follow the workspace's rules,
-        with `/read-only` in the workspace's place, and the service checks every entry before it writes any. The service
-        sets each entry's owner and mode itself: readable by everyone, with the archive's execute bits, and without ACLs
-        or extended attributes. The archive holds at most 100,000 entries, so a small archive can't use up a file
-        system's inodes, and it counts against `disk_bytes`. It works only on a sandbox whose request asked for
-        read-only files, while it's READY, and before any command has started. The files appear all at once, together
-        with their digest: the hash that names the archive's exact content. A placement that fails leaves nothing and no
-        digest, so the client may send it again. A sandbox that stops during a placement keeps no files. A repeat with
-        the digest that the sandbox already records succeeds, and changes nothing.
-        A new placement ends one whose body is still arriving, which keeps nothing and gets no answer. A placement
-        that comes while an earlier one is still being written waits for it to end. Then it answers as a repeat would.
-        A sandbox key can't place them. The
+        The body is a gzip-compressed tar archive, unpacked at its read-only place. Its entries follow the workspace's
+        rules, with paths inside the place instead of the workspace, and the service checks every entry before it
+        writes any. The service sets each entry's owner and mode itself: readable by everyone, with the archive's
+        execute bits, and without ACLs or extended attributes. The archive holds at most 100,000 entries, so a small
+        archive can't use up a file system's inodes, and it counts against `disk_bytes`. It works only at a place that
+        the sandbox's request named, while the sandbox is READY, and before any command has started. The files appear
+        all at once, together with their digest: the hash that names the archive's exact content. A placement that
+        fails leaves nothing and no digest, so the client may send it again. A sandbox that stops during a placement
+        keeps no files at that place. A repeat with the digest that the place already records succeeds, and changes
+        nothing. A sandbox with no places answers READ_ONLY_FILES_NOT_REQUESTED, whatever `place` says. A sandbox with
+        several places needs `place`, or the request gets 409 with READ_ONLY_PLACE_UNKNOWN. A new placement ends one
+        at the same place whose body is still arriving. The ended one keeps nothing and gets no answer. A placement
+        that comes while an earlier one at the same place is still being written waits for it to end. Then it answers
+        as a repeat would. Placements at different places go ahead independently. A sandbox key can't place them. The
         400 means INVALID_REQUEST, DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY,
-        READ_ONLY_FILES_NOT_REQUESTED, COMMANDS_STARTED or READ_ONLY_FILES_PRESENT. Added in
+        READ_ONLY_FILES_NOT_REQUESTED, READ_ONLY_PLACE_UNKNOWN, COMMANDS_STARTED or READ_ONLY_FILES_PRESENT. Added in
         version 1.2.0.
       parameters:
         - $ref: '#/components/parameters/ReprDigest'
+        - name: place
+          in: query
+          required: false
+          description: >-
+            The read-only place that the archive goes to. A sandbox with one place may leave it out. Added in version
+            1.3.0
+          schema:
+            $ref: '#/components/schemas/ReadOnlyPlacePath'
       requestBody:
         required: true
         content:
@@ -486,7 +503,7 @@ paths:
               format: binary
       responses:
         '204':
-          description: The files are at `/read-only`, and the sandbox records the archive's digest, or already did
+          description: The files are at their place, and the sandbox records the archive's digest, or already did
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -602,9 +619,10 @@ paths:
       operationId: startCommand
       summary: Start a command in the sandbox
       description: >-
-        The command starts, and the response comes at once. A client reads the command's result with getCommand,
-        which can wait for the command to end. A sandbox runs at most 16 commands at once. A request repeated with the
-        same idempotency key returns the first one's command. The 409 means SANDBOX_NOT_READY or
+        The command starts, and the response comes at once. A client reads the command's result with getCommand, which
+        can wait for the command to end. A sandbox runs at most 16 commands at once. A request repeated with the same
+        idempotency key returns the first one's command. A sandbox starts no command until each read-only place that
+        its request named has its archive. The 409 means SANDBOX_NOT_READY, READ_ONLY_FILES_MISSING or
         IDEMPOTENCY_KEY_IN_USE. The 422 means IDEMPOTENCY_KEY_REUSED or COMMAND_CANNOT_START. The 429 means
         TOO_MANY_COMMANDS or RATE_LIMITED.
       security:
@@ -1045,14 +1063,17 @@ components:
       description: >-
         Why a FAILED sandbox failed. Most reasons are something that the service, or its runtime, got wrong.
         IMAGE_LABELS_TOO_LARGE is different: the image breaks this API's rules, because its labels go over the limits
-        of resolved_image_labels. So the image's author is at fault. It was added in version 1.1.0. A command that
-        reaches a memory or disk limit ends, and its sandbox stays READY
-      enum: [IMAGE_UNAVAILABLE, START_FAILED, CONTROL_LOST, UNEXPECTED_EXIT, IMAGE_LABELS_TOO_LARGE]
+        of resolved_image_labels. So the image's author is at fault. It was added in version 1.1.0.
+        IMAGE_BLOCKS_READ_ONLY_PLACE is the image's fault too: it holds a link or a file at a read-only place's path.
+        It was added in version 1.3.0. A command that reaches a memory or disk limit ends, and its sandbox stays READY
+      enum: [IMAGE_UNAVAILABLE, START_FAILED, CONTROL_LOST, UNEXPECTED_EXIT, IMAGE_LABELS_TOO_LARGE,
+             IMAGE_BLOCKS_READ_ONLY_PLACE]
     NullableSandboxFailureReason:
       type: string
       nullable: true
       description: A SandboxFailureReason, set only when the sandbox is FAILED
-      enum: [IMAGE_UNAVAILABLE, START_FAILED, CONTROL_LOST, UNEXPECTED_EXIT, IMAGE_LABELS_TOO_LARGE, null]
+      enum: [IMAGE_UNAVAILABLE, START_FAILED, CONTROL_LOST, UNEXPECTED_EXIT, IMAGE_LABELS_TOO_LARGE,
+             IMAGE_BLOCKS_READ_ONLY_PLACE, null]
     Isolation:
       type: string
       description: How the runtime keeps the sandbox apart from the host machine
@@ -1189,10 +1210,47 @@ components:
           description: >-
             Whether the sandbox gets a place at `/read-only` for files that the client places later. A runtime that
             can't provide it refuses to start the sandbox, with CONTROL_UNAVAILABLE. Added in version 1.2.0
+        read_only_places:
+          type: array
+          description: >-
+            The sandbox's read-only places, for files that the client places later, one archive at each. An empty
+            list names no places, as a missing one does. `read_only_files: true` means the same as
+            `read_only_places: ["/read-only"]`. A request with `read_only_files: true` and a list that isn't empty
+            gets 400 with INVALID_REQUEST. Each path appears once, or the request gets 400 too. A runtime that can't
+            provide a place refuses to start the sandbox, with CONTROL_UNAVAILABLE. Added in version 1.3.0
+          # TODO(#30): state "each path appears once" as uniqueItems, once the generated model compiles with it
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/ReadOnlyPlacePath'
+    ReadOnlyPlace:
+      type: object
+      description: One read-only place of a sandbox, with the archive placed there. Added in version 1.3.0
+      required: [path, digest]
+      properties:
+        path:
+          $ref: '#/components/schemas/ReadOnlyPlacePath'
+        digest:
+          allOf:
+            - $ref: '#/components/schemas/NullableSha256Digest'
+          description: >-
+            The digest of the archive placed there: the same digest as the upload's Repr-Digest, written in hex. Null
+            until a client places one
+    ReadOnlyPlacePath:
+      type: string
+      description: >-
+        A read-only place's path: one folder directly under `/`, such as `/golden`. Its name has at most 100 letters,
+        digits and `. _ -`, and doesn't start with a dot. The name isn't `workspace`, or a top-level folder of the
+        Filesystem Hierarchy Standard 3.0. Those folders are `bin`, `boot`, `dev`, `etc`, `home`, `media`, `mnt`, `opt`
+        and `proc`. The rest are `root`, `run`, `sbin`, `srv`, `sys`, `tmp`, `usr`, `var`, and a name that starts with
+        `lib`. A path that breaks a rule gets 400 with INVALID_REQUEST, which names the field. Added in version 1.3.0
+      maxLength: 101
+      pattern: "^[/](?!(?:workspace|bin|boot|dev|etc|home|lib[A-Za-z0-9._-]*|media|mnt|opt|proc|root|run|sbin|srv|\
+        sys|tmp|usr|var)$)[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$"
+      example: /golden
     Sandbox:
       type: object
       required: [sandbox_id, client, state, image_reference, isolation, tls_interception, network_policy, limits,
-                 read_only_files, created_at, alive_until]
+                 read_only_files, read_only_places, created_at, alive_until]
       properties:
         sandbox_id:
           $ref: '#/components/schemas/SandboxId'
@@ -1208,13 +1266,24 @@ components:
           description: The digest of the image that ran on this machine's platform, once the image is pulled
         read_only_files:
           type: boolean
-          description: Whether the sandbox's request asked for read-only files. Added in version 1.2.0
+          description: >-
+            Whether the sandbox has the read-only place `/read-only`, whichever field of its request named it. Added in
+            version 1.2.0
         read_only_files_digest:
           allOf:
             - $ref: '#/components/schemas/NullableSha256Digest'
           description: >-
             The digest of the archive placed at `/read-only`: the same digest as the request's Repr-Digest, written in
-            hex. Null until a client places one. Added in version 1.2.0
+            hex. Null until a client places one, and always null for a sandbox without `/read-only`. Added in version
+            1.2.0
+        read_only_places:
+          type: array
+          description: >-
+            The sandbox's read-only places, as its request named them, with each place's archive. Empty when it
+            has none. `/read-only` is listed here too, whichever field of the request named it. Added in version 1.3.0
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/ReadOnlyPlace'
         resolved_image_labels:
           type: object
           nullable: true
@@ -1465,6 +1534,8 @@ components:
         - READ_ONLY_FILES_NOT_REQUESTED
         - COMMANDS_STARTED
         - READ_ONLY_FILES_PRESENT
+        - READ_ONLY_PLACE_UNKNOWN
+        - READ_ONLY_FILES_MISSING
         - PAYLOAD_TOO_LARGE
         - UNSUPPORTED_MEDIA_TYPE
         - IDEMPOTENCY_KEY_REUSED
@@ -1626,9 +1697,11 @@ components:
       description: >-
         The request can't be taken now. SANDBOX_NOT_READY: the sandbox isn't in a state that takes it.
         COMMANDS_RUNNING: a command is still running. IDEMPOTENCY_KEY_IN_USE: a request with the same idempotency key
-        hasn't finished yet. READ_ONLY_FILES_NOT_REQUESTED: the sandbox's request didn't ask for read-only files.
-        COMMANDS_STARTED: a command has already started in the sandbox. READ_ONLY_FILES_PRESENT: the sandbox already
-        has other read-only files.
+        hasn't finished yet. READ_ONLY_FILES_NOT_REQUESTED: the sandbox has no read-only places. COMMANDS_STARTED: a
+        command has already started in the sandbox. READ_ONLY_PLACE_UNKNOWN: the sandbox has no read-only place at
+        that path, or has several and the upload named none. READ_ONLY_FILES_PRESENT: the place already has other
+        read-only files. READ_ONLY_FILES_MISSING: a read-only place that the sandbox's request named has no archive
+        yet.
       content:
         application/problem+json:
           schema:
@@ -1644,6 +1717,10 @@ components:
               $ref: '#/components/examples/ReadOnlyFilesNotRequestedProblem'
             commandsStarted:
               $ref: '#/components/examples/CommandsStartedProblem'
+            readOnlyPlaceUnknown:
+              $ref: '#/components/examples/ReadOnlyPlaceUnknownProblem'
+            readOnlyFilesMissing:
+              $ref: '#/components/examples/ReadOnlyFilesMissingProblem'
             readOnlyFilesPresent:
               $ref: '#/components/examples/ReadOnlyFilesPresentProblem'
     RequestTimeout:
@@ -1798,6 +1875,17 @@ components:
         limits:
           memory_bytes: 2147483648
         inbound_port: 8080
+    ComparisonSandboxRequest:
+      summary: A comparison's sandbox, which gets a check's result and the golden results read-only
+      value:
+        image_reference: ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
+        network_policy:
+          allowlist: []
+        limits:
+          time_limit_seconds: 300
+        read_only_places:
+          - /result
+          - /golden
     StartingSandbox:
       summary: A sandbox that has just started
       value:
@@ -1808,6 +1896,7 @@ components:
         resolved_image_digest: null
         read_only_files: false
         read_only_files_digest: null
+        read_only_places: []
         resolved_image_labels: null
         isolation: CONTAINER
         tls_interception: true
@@ -1841,6 +1930,9 @@ components:
         resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
         read_only_files: true
         read_only_files_digest: sha256:6d60e5da371a2bbf3750e76bb0863fb3281fa30c79a79b0e983c469059614219
+        read_only_places:
+          - path: /read-only
+            digest: sha256:6d60e5da371a2bbf3750e76bb0863fb3281fa30c79a79b0e983c469059614219
         resolved_image_labels:
           org.opencontainers.image.title: jdk21
           org.opencontainers.image.version: 21.0.9
@@ -1876,6 +1968,7 @@ components:
         resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
         read_only_files: false
         read_only_files_digest: null
+        read_only_places: []
         resolved_image_labels:
           org.opencontainers.image.title: jdk21
           org.opencontainers.image.version: 21.0.9
@@ -1913,6 +2006,7 @@ components:
             resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
             read_only_files: false
             read_only_files_digest: null
+            read_only_places: []
             resolved_image_labels:
               org.opencontainers.image.title: jdk21
               org.opencontainers.image.version: 21.0.9
@@ -2040,12 +2134,12 @@ components:
         code: COMMANDS_RUNNING
         field: null
     ReadOnlyFilesNotRequestedProblem:
-      summary: Read-only files for a sandbox that didn't ask for them
+      summary: Read-only files for a sandbox that has no read-only places
       value:
         type: tag:strgm-ai.com,2026:agent-sandbox:problem:read-only-files-not-requested
-        title: The sandbox's request didn't ask for read-only files
+        title: The sandbox has no read-only places
         status: 409
-        detail: Start a sandbox with read_only_files set to true
+        detail: Start a sandbox with read_only_places, or with read_only_files set to true
         code: READ_ONLY_FILES_NOT_REQUESTED
         field: null
     CommandsStartedProblem:
@@ -2057,13 +2151,31 @@ components:
         detail: Place read-only files before the first command
         code: COMMANDS_STARTED
         field: null
+    ReadOnlyPlaceUnknownProblem:
+      summary: Read-only files for a place that the sandbox doesn't have
+      value:
+        type: tag:strgm-ai.com,2026:agent-sandbox:problem:read-only-place-unknown
+        title: The sandbox has no read-only place at that path
+        status: 409
+        detail: Name one of the places that the sandbox's request named
+        code: READ_ONLY_PLACE_UNKNOWN
+        field: place
+    ReadOnlyFilesMissingProblem:
+      summary: A command for a sandbox whose read-only place has no archive yet
+      value:
+        type: tag:strgm-ai.com,2026:agent-sandbox:problem:read-only-files-missing
+        title: A read-only place of the sandbox has no archive yet
+        status: 409
+        detail: Place an archive at each place that the sandbox's request named, then start the command
+        code: READ_ONLY_FILES_MISSING
+        field: null
     ReadOnlyFilesPresentProblem:
-      summary: A second, different archive of read-only files for the same sandbox
+      summary: A second, different archive of read-only files for the same place
       value:
         type: tag:strgm-ai.com,2026:agent-sandbox:problem:read-only-files-present
-        title: The sandbox already has other read-only files
+        title: The place already has other read-only files
         status: 409
-        detail: A sandbox takes one archive of read-only files. Start a new sandbox for other files
+        detail: A place takes one archive of read-only files. Use another place, or a new sandbox, for other files
         code: READ_ONLY_FILES_PRESENT
         field: null
     IdempotencyKeyInUseProblem:

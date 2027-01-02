@@ -115,18 +115,30 @@ sandbox, or wait for its commands to end.
 
 ### read-only-files-not-requested
 
-Code `READ_ONLY_FILES_NOT_REQUESTED`. The sandbox's request didn't ask for read-only files, so it has no place for
-them. Start a sandbox with `read_only_files` set to `true`.
+Code `READ_ONLY_FILES_NOT_REQUESTED`. The sandbox's request named no read-only places, so it has no place for the
+files, whatever `place` says. Start a sandbox with `read_only_places`, or with `read_only_files` set to `true`.
 
 ### commands-started
 
 Code `COMMANDS_STARTED`. A command has already started in the sandbox, so read-only files can't be placed any more.
 A process left by an earlier command could act on them. Place them before the first command, in a new sandbox.
 
+### read-only-place-unknown
+
+Code `READ_ONLY_PLACE_UNKNOWN`. The upload's `place` names no read-only place that the sandbox's request named. Or
+the sandbox has several places, and the upload named none. Name one of the sandbox's places, as its
+`read_only_places` lists them.
+
+### read-only-files-missing
+
+Code `READ_ONLY_FILES_MISSING`. A read-only place that the sandbox's request named has no archive yet, so no command
+can start. Otherwise a command could run without the files that it relies on, such as a comparison without the
+golden results. Place an archive at each place, then start the command.
+
 ### read-only-files-present
 
-Code `READ_ONLY_FILES_PRESENT`. The sandbox already has other read-only files, which never change. A repeat with the
-same archive succeeds instead. A sandbox takes one archive. Start a new sandbox for other files.
+Code `READ_ONLY_FILES_PRESENT`. The place already has other read-only files, which never change. A repeat with the
+same archive succeeds instead. A place takes one archive. Use another place, or a new sandbox, for other files.
 
 ### idempotency-key-in-use
 
