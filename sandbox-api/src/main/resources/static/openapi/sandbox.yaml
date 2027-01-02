@@ -1201,6 +1201,16 @@ components:
           uniqueItems: true
           items:
             $ref: '#/components/schemas/ReadOnlyPlacePath'
+    ReadOnlyPlacePath:
+      type: string
+      description: >-
+        A read-only place's path: absolute and normalised, with segments of letters, digits and `. _ -` that don't start
+        with a dot. It isn't `/workspace`, it isn't under `/proc`, `/sys` or `/dev`, and no place sits inside another. A
+        place inside `/workspace` is allowed, and stays out of the workspace's download. A path that breaks a rule gets
+        400 with INVALID_REQUEST, which names the field. Added in version 1.3.0
+      maxLength: 200
+      pattern: '^(?:[/][A-Za-z0-9_-][A-Za-z0-9._-]{0,99})+$'
+      example: /golden
     Sandbox:
       type: object
       required: [sandbox_id, client, state, image_reference, isolation, tls_interception, network_policy, limits,
