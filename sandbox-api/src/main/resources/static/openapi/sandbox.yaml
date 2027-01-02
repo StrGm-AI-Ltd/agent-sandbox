@@ -1209,6 +1209,19 @@ components:
           uniqueItems: true
           items:
             $ref: '#/components/schemas/ReadOnlyPlacePath'
+    ReadOnlyPlace:
+      type: object
+      description: One read-only place of a sandbox, with the archive placed there. Added in version 1.3.0
+      required: [path, digest]
+      properties:
+        path:
+          $ref: '#/components/schemas/ReadOnlyPlacePath'
+        digest:
+          allOf:
+            - $ref: '#/components/schemas/NullableSha256Digest'
+          description: >-
+            The digest of the archive placed there: the same digest as the upload's Repr-Digest, written in hex. Null
+            until a client places one
     ReadOnlyPlacePath:
       type: string
       description: >-
@@ -1222,7 +1235,7 @@ components:
     Sandbox:
       type: object
       required: [sandbox_id, client, state, image_reference, isolation, tls_interception, network_policy, limits,
-                 read_only_files, created_at, alive_until]
+                 read_only_files, read_only_places, created_at, alive_until]
       properties:
         sandbox_id:
           $ref: '#/components/schemas/SandboxId'
@@ -1245,6 +1258,13 @@ components:
           description: >-
             The digest of the archive placed at `/read-only`: the same digest as the request's Repr-Digest, written in
             hex. Null until a client places one. Added in version 1.2.0
+        read_only_places:
+          type: array
+          description: >-
+            The sandbox's read-only places, as its request named them, with each place's archive. Empty when it
+            has none. `/read-only` is listed here too. Added in version 1.3.0
+          items:
+            $ref: '#/components/schemas/ReadOnlyPlace'
         resolved_image_labels:
           type: object
           nullable: true
@@ -1841,6 +1861,7 @@ components:
         resolved_image_digest: null
         read_only_files: false
         read_only_files_digest: null
+        read_only_places: []
         resolved_image_labels: null
         isolation: CONTAINER
         tls_interception: true
@@ -1874,6 +1895,9 @@ components:
         resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
         read_only_files: true
         read_only_files_digest: sha256:6d60e5da371a2bbf3750e76bb0863fb3281fa30c79a79b0e983c469059614219
+        read_only_places:
+          - path: /read-only
+            digest: sha256:6d60e5da371a2bbf3750e76bb0863fb3281fa30c79a79b0e983c469059614219
         resolved_image_labels:
           org.opencontainers.image.title: jdk21
           org.opencontainers.image.version: 21.0.9
@@ -1909,6 +1933,7 @@ components:
         resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
         read_only_files: false
         read_only_files_digest: null
+        read_only_places: []
         resolved_image_labels:
           org.opencontainers.image.title: jdk21
           org.opencontainers.image.version: 21.0.9
@@ -1946,6 +1971,7 @@ components:
             resolved_image_digest: sha256:0b3d5f7a9c1e2b4d6f8a0c2e4b6d8f1a3c5e7b9d0f2a4c6e8b1d3f5a7c9e0b2d
             read_only_files: false
             read_only_files_digest: null
+            read_only_places: []
             resolved_image_labels:
               org.opencontainers.image.title: jdk21
               org.opencontainers.image.version: 21.0.9
