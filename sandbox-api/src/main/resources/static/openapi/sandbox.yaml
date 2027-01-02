@@ -1189,6 +1189,18 @@ components:
           description: >-
             Whether the sandbox gets a place at `/read-only` for files that the client places later. A runtime that
             can't provide it refuses to start the sandbox, with CONTROL_UNAVAILABLE. Added in version 1.2.0
+        read_only_places:
+          type: array
+          description: >-
+            The sandbox's read-only places, for files that the client places later, one archive at each.
+            `read_only_files: true` means the same as `read_only_places: ["/read-only"]`, and a request that sets both
+            gets 400 with INVALID_REQUEST. A runtime that can't provide a place refuses to start the sandbox, with
+            CONTROL_UNAVAILABLE. Added in version 1.3.0
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/ReadOnlyPlacePath'
     Sandbox:
       type: object
       required: [sandbox_id, client, state, image_reference, isolation, tls_interception, network_policy, limits,
