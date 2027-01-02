@@ -129,6 +129,12 @@ Code `READ_ONLY_PLACE_UNKNOWN`. The upload's `place` names no read-only place th
 the sandbox has several places, and the upload named none. Name one of the sandbox's places, as its
 `read_only_places` lists them.
 
+### read-only-files-missing
+
+Code `READ_ONLY_FILES_MISSING`. A read-only place that the sandbox's request named has no archive yet, so no command
+can start. Otherwise a command could run without the files that it relies on, such as a comparison without the
+golden results. Place an archive at each place, then start the command.
+
 ### read-only-files-present
 
 Code `READ_ONLY_FILES_PRESENT`. The place already has other read-only files, which never change. A repeat with the

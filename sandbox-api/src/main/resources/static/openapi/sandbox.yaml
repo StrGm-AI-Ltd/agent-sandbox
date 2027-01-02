@@ -39,11 +39,11 @@ info:
 
 
     **Read-only files.** A client may name up to four read-only places when it starts a sandbox, and place one archive
-    of files at each. Each place is one folder directly under `/`, and `read_only_files: true` names `/read-only`.
-    The files go in before any command starts. No process in the sandbox, root included, can write, rename or remove
-    anything at or under a read-only place. The service makes each place itself, so a folder that the image has at
-    that path is hidden. An image with a link or a file there makes the sandbox FAILED, with
-    IMAGE_BLOCKS_READ_ONLY_PLACE.
+    of files at each. Each place is one folder directly under `/`, and `read_only_files: true` names `/read-only`. The
+    files go in before any command starts, and no command starts until every place has its archive. No process in the
+    sandbox, root included, can write, rename or remove anything at or under a read-only place. The service makes each
+    place itself, so a folder that the image has at that path is hidden. An image with a link or a file there makes the
+    sandbox FAILED, with IMAGE_BLOCKS_READ_ONLY_PLACE.
 
 
     Each runtime chooses how to keep this promise, and a runtime that can't keep it refuses to start the sandbox. What
@@ -619,9 +619,10 @@ paths:
       operationId: startCommand
       summary: Start a command in the sandbox
       description: >-
-        The command starts, and the response comes at once. A client reads the command's result with getCommand,
-        which can wait for the command to end. A sandbox runs at most 16 commands at once. A request repeated with the
-        same idempotency key returns the first one's command. The 409 means SANDBOX_NOT_READY or
+        The command starts, and the response comes at once. A client reads the command's result with getCommand, which
+        can wait for the command to end. A sandbox runs at most 16 commands at once. A request repeated with the same
+        idempotency key returns the first one's command. A sandbox starts no command until each read-only place that
+        its request named has its archive. The 409 means SANDBOX_NOT_READY, READ_ONLY_FILES_MISSING or
         IDEMPOTENCY_KEY_IN_USE. The 422 means IDEMPOTENCY_KEY_REUSED or COMMAND_CANNOT_START. The 429 means
         TOO_MANY_COMMANDS or RATE_LIMITED.
       security:
@@ -1533,6 +1534,7 @@ components:
         - COMMANDS_STARTED
         - READ_ONLY_FILES_PRESENT
         - READ_ONLY_PLACE_UNKNOWN
+        - READ_ONLY_FILES_MISSING
         - PAYLOAD_TOO_LARGE
         - UNSUPPORTED_MEDIA_TYPE
         - IDEMPOTENCY_KEY_REUSED
@@ -1697,7 +1699,8 @@ components:
         hasn't finished yet. READ_ONLY_FILES_NOT_REQUESTED: the sandbox has no read-only places. COMMANDS_STARTED: a
         command has already started in the sandbox. READ_ONLY_PLACE_UNKNOWN: the sandbox has no read-only place at
         that path, or has several and the upload named none. READ_ONLY_FILES_PRESENT: the place already has other
-        read-only files.
+        read-only files. READ_ONLY_FILES_MISSING: a read-only place that the sandbox's request named has no archive
+        yet.
       content:
         application/problem+json:
           schema:
@@ -1715,6 +1718,8 @@ components:
               $ref: '#/components/examples/CommandsStartedProblem'
             readOnlyPlaceUnknown:
               $ref: '#/components/examples/ReadOnlyPlaceUnknownProblem'
+            readOnlyFilesMissing:
+              $ref: '#/components/examples/ReadOnlyFilesMissingProblem'
             readOnlyFilesPresent:
               $ref: '#/components/examples/ReadOnlyFilesPresentProblem'
     RequestTimeout:
@@ -2154,6 +2159,15 @@ components:
         detail: Name one of the places that the sandbox's request named
         code: READ_ONLY_PLACE_UNKNOWN
         field: place
+    ReadOnlyFilesMissingProblem:
+      summary: A command for a sandbox whose read-only place has no archive yet
+      value:
+        type: tag:strgm-ai.com,2026:agent-sandbox:problem:read-only-files-missing
+        title: A read-only place of the sandbox has no archive yet
+        status: 409
+        detail: Place an archive at each place that the sandbox's request named, then start the command
+        code: READ_ONLY_FILES_MISSING
+        field: null
     ReadOnlyFilesPresentProblem:
       summary: A second, different archive of read-only files for the same place
       value:
