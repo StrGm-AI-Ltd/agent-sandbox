@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Agent sandbox API
-  version: 1.2.0
+  version: 1.3.0
   license:
     name: Prosperity Public License 3.0.0
     url: https://github.com/StrGm-AI-Ltd/agent-sandbox/blob/main/LICENSE.md
@@ -38,14 +38,17 @@ info:
     doesn't run its image's entry point, so no command's end ends the sandbox.
 
 
-    **Read-only files.** A client that asks for them when it starts a sandbox may place one archive of files at
-    `/read-only`. That place is outside the workspace, and the files go in before any command starts. No process in the
-    sandbox, root included, can write, rename or remove anything at or under `/read-only`. The service makes
-    `/read-only` itself, so whatever the image has at that path is hidden. Each runtime chooses how to keep this
-    promise, and a runtime that can't keep it refuses to start the sandbox. What it doesn't stop: code can still read
-    the files and copy them. Code that runs in the same command as tests can skip them, change what they do in memory,
-    and set the command's exit code. For example, a client places held-out tests there, which the code that they test
-    must not change. Version 1.2.0 added them.
+    **Read-only files.** A client may name up to four read-only places when it starts a sandbox, and place one archive
+    of files at each. `read_only_files: true` names one place, `/read-only`, outside the workspace. The files go in
+    before any command starts. No process in the sandbox, root included, can write, rename or remove anything at or
+    under a read-only place. The service makes each place itself, so whatever the image has at that path is hidden.
+
+
+    Each runtime chooses how to keep this promise, and a runtime that can't keep it refuses to start the sandbox. What
+    it doesn't stop: code can still read the files and copy them. Code that runs in the same command as tests can skip
+    them, change what they do in memory, and set the command's exit code. For example, a client places held-out tests
+    there, which the code that they test must not change. Version 1.2.0 added them, and version 1.3.0 added places that
+    the client names.
 
 
     **The idle time.** The idle time is how long the service waits for the next byte of a request's body. The
