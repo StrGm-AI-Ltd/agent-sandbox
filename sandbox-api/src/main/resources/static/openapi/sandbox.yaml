@@ -460,23 +460,31 @@ paths:
       operationId: placeReadOnlyFiles
       summary: Place files that the sandbox's commands can read, and no process in it can change
       description: >-
-        The body is a gzip-compressed tar archive, unpacked at `/read-only`. Its entries follow the workspace's rules,
-        with `/read-only` in the workspace's place, and the service checks every entry before it writes any. The service
-        sets each entry's owner and mode itself: readable by everyone, with the archive's execute bits, and without ACLs
-        or extended attributes. The archive holds at most 100,000 entries, so a small archive can't use up a file
-        system's inodes, and it counts against `disk_bytes`. It works only on a sandbox whose request asked for
-        read-only files, while it's READY, and before any command has started. The files appear all at once, together
-        with their digest: the hash that names the archive's exact content. A placement that fails leaves nothing and no
-        digest, so the client may send it again. A sandbox that stops during a placement keeps no files. A repeat with
-        the digest that the sandbox already records succeeds, and changes nothing.
-        A new placement ends one whose body is still arriving, which keeps nothing and gets no answer. A placement
-        that comes while an earlier one is still being written waits for it to end. Then it answers as a repeat would.
-        A sandbox key can't place them. The
-        400 means INVALID_REQUEST, DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY,
-        READ_ONLY_FILES_NOT_REQUESTED, COMMANDS_STARTED or READ_ONLY_FILES_PRESENT. Added in
+        The body is a gzip-compressed tar archive, unpacked at its read-only place. Its entries follow the workspace's
+        rules, with the read-only place in the workspace's place, and the service checks every entry before it writes
+        any. The service sets each entry's owner and mode itself: readable by everyone, with the archive's execute
+        bits, and without ACLs or extended attributes. The archive holds at most 100,000 entries, so a small archive
+        can't use up a file system's inodes, and it counts against `disk_bytes`. It works only at a place that the
+        sandbox's request named, while the sandbox is READY, and before any command has started. The files appear all
+        at once, together with their digest: the hash that names the archive's exact content. A placement that fails
+        leaves nothing and no digest, so the client may send it again. A sandbox that stops during a placement keeps
+        no files. A repeat with the digest that the place already records succeeds, and changes nothing. A sandbox
+        with several places needs `place`, or the request gets 400 with INVALID_REQUEST. A new placement ends one
+        whose body is still arriving, which keeps nothing and gets no answer. A placement that comes while an earlier
+        one is still being written waits for it to end. Then it answers as a repeat would. A sandbox key can't place
+        them. The 400 means INVALID_REQUEST, DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY,
+        READ_ONLY_FILES_NOT_REQUESTED, READ_ONLY_PLACE_UNKNOWN, COMMANDS_STARTED or READ_ONLY_FILES_PRESENT. Added in
         version 1.2.0.
       parameters:
         - $ref: '#/components/parameters/ReprDigest'
+        - name: place
+          in: query
+          required: false
+          description: >-
+            The read-only place that the archive goes to. A sandbox with one place may leave it out. Added in version
+            1.3.0
+          schema:
+            $ref: '#/components/schemas/ReadOnlyPlacePath'
       requestBody:
         required: true
         content:
@@ -486,7 +494,7 @@ paths:
               format: binary
       responses:
         '204':
-          description: The files are at `/read-only`, and the sandbox records the archive's digest, or already did
+          description: The files are at their place, and the sandbox records the archive's digest, or already did
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1487,6 +1495,7 @@ components:
         - READ_ONLY_FILES_NOT_REQUESTED
         - COMMANDS_STARTED
         - READ_ONLY_FILES_PRESENT
+        - READ_ONLY_PLACE_UNKNOWN
         - PAYLOAD_TOO_LARGE
         - UNSUPPORTED_MEDIA_TYPE
         - IDEMPOTENCY_KEY_REUSED
@@ -1649,8 +1658,8 @@ components:
         The request can't be taken now. SANDBOX_NOT_READY: the sandbox isn't in a state that takes it.
         COMMANDS_RUNNING: a command is still running. IDEMPOTENCY_KEY_IN_USE: a request with the same idempotency key
         hasn't finished yet. READ_ONLY_FILES_NOT_REQUESTED: the sandbox's request didn't ask for read-only files.
-        COMMANDS_STARTED: a command has already started in the sandbox. READ_ONLY_FILES_PRESENT: the sandbox already
-        has other read-only files.
+        COMMANDS_STARTED: a command has already started in the sandbox. READ_ONLY_PLACE_UNKNOWN: the sandbox has no
+        read-only place at that path. READ_ONLY_FILES_PRESENT: the place already has other read-only files.
       content:
         application/problem+json:
           schema:
@@ -1666,6 +1675,8 @@ components:
               $ref: '#/components/examples/ReadOnlyFilesNotRequestedProblem'
             commandsStarted:
               $ref: '#/components/examples/CommandsStartedProblem'
+            readOnlyPlaceUnknown:
+              $ref: '#/components/examples/ReadOnlyPlaceUnknownProblem'
             readOnlyFilesPresent:
               $ref: '#/components/examples/ReadOnlyFilesPresentProblem'
     RequestTimeout:
@@ -2079,6 +2090,15 @@ components:
         detail: Place read-only files before the first command
         code: COMMANDS_STARTED
         field: null
+    ReadOnlyPlaceUnknownProblem:
+      summary: Read-only files for a place that the sandbox doesn't have
+      value:
+        type: tag:strgm-ai.com,2026:agent-sandbox:problem:read-only-place-unknown
+        title: The sandbox has no read-only place at that path
+        status: 409
+        detail: Name one of the places that the sandbox's request named
+        code: READ_ONLY_PLACE_UNKNOWN
+        field: place
     ReadOnlyFilesPresentProblem:
       summary: A second, different archive of read-only files for the same sandbox
       value:
