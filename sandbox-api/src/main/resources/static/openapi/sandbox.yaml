@@ -160,6 +160,8 @@ paths:
                 $ref: '#/components/examples/TaskSandboxRequest'
               agentSandbox:
                 $ref: '#/components/examples/AgentSandboxRequest'
+              comparisonSandbox:
+                $ref: '#/components/examples/ComparisonSandboxRequest'
       responses:
         '201':
           description: The sandbox is starting
@@ -1208,11 +1210,11 @@ components:
         read_only_places:
           type: array
           description: >-
-            The sandbox's read-only places, for files that the client places later, one archive at each.
-            `read_only_files: true` means the same as `read_only_places: ["/read-only"]`, and a request that sets both
+            The sandbox's read-only places, for files that the client places later, one archive at each. An empty
+            list names no places, as a missing one does. `read_only_files: true` means the same as
+            `read_only_places: ["/read-only"]`. A request with `read_only_files: true` and a list that isn't empty
             gets 400 with INVALID_REQUEST. Each path appears once, or the request gets 400 too. A runtime that can't
             provide a place refuses to start the sandbox, with CONTROL_UNAVAILABLE. Added in version 1.3.0
-          minItems: 1
           maxItems: 4
           items:
             $ref: '#/components/schemas/ReadOnlyPlacePath'
@@ -1860,6 +1862,17 @@ components:
         limits:
           memory_bytes: 2147483648
         inbound_port: 8080
+    ComparisonSandboxRequest:
+      summary: A comparison's sandbox, which gets a check's result and the golden results read-only
+      value:
+        image_reference: ghcr.io/strgm-ai/jdk21@sha256:5f0c2c4d8a1e9b7f3d6a0e2c4b8d1f7a9e3c5b0d2f4a6c8e1b3d5f7a9c0e2b4d
+        network_policy:
+          allowlist: []
+        limits:
+          time_limit_seconds: 300
+        read_only_places:
+          - /result
+          - /golden
     StartingSandbox:
       summary: A sandbox that has just started
       value:
