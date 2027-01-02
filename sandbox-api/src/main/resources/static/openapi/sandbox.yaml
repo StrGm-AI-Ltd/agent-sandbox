@@ -468,18 +468,20 @@ paths:
       summary: Place files that the sandbox's commands can read, and no process in it can change
       description: >-
         The body is a gzip-compressed tar archive, unpacked at its read-only place. Its entries follow the workspace's
-        rules, with the read-only place in the workspace's place, and the service checks every entry before it writes
-        any. The service sets each entry's owner and mode itself: readable by everyone, with the archive's execute
-        bits, and without ACLs or extended attributes. The archive holds at most 100,000 entries, so a small archive
-        can't use up a file system's inodes, and it counts against `disk_bytes`. It works only at a place that the
-        sandbox's request named, while the sandbox is READY, and before any command has started. The files appear all
-        at once, together with their digest: the hash that names the archive's exact content. A placement that fails
-        leaves nothing and no digest, so the client may send it again. A sandbox that stops during a placement keeps
-        no files. A repeat with the digest that the place already records succeeds, and changes nothing. A sandbox
-        with several places needs `place`, or the request gets 400 with INVALID_REQUEST. A new placement ends one
-        whose body is still arriving, which keeps nothing and gets no answer. A placement that comes while an earlier
-        one is still being written waits for it to end. Then it answers as a repeat would. A sandbox key can't place
-        them. The 400 means INVALID_REQUEST, DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY,
+        rules, with paths inside the place instead of the workspace, and the service checks every entry before it
+        writes any. The service sets each entry's owner and mode itself: readable by everyone, with the archive's
+        execute bits, and without ACLs or extended attributes. The archive holds at most 100,000 entries, so a small
+        archive can't use up a file system's inodes, and it counts against `disk_bytes`. It works only at a place that
+        the sandbox's request named, while the sandbox is READY, and before any command has started. The files appear
+        all at once, together with their digest: the hash that names the archive's exact content. A placement that
+        fails leaves nothing and no digest, so the client may send it again. A sandbox that stops during a placement
+        keeps no files at that place. A repeat with the digest that the place already records succeeds, and changes
+        nothing. A sandbox with no places answers READ_ONLY_FILES_NOT_REQUESTED, whatever `place` says. A sandbox with
+        several places needs `place`, or the request gets 409 with READ_ONLY_PLACE_UNKNOWN. A new placement ends one
+        at the same place whose body is still arriving. The ended one keeps nothing and gets no answer. A placement
+        that comes while an earlier one at the same place is still being written waits for it to end. Then it answers
+        as a repeat would. Placements at different places go ahead independently. A sandbox key can't place them. The
+        400 means INVALID_REQUEST, DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY,
         READ_ONLY_FILES_NOT_REQUESTED, READ_ONLY_PLACE_UNKNOWN, COMMANDS_STARTED or READ_ONLY_FILES_PRESENT. Added in
         version 1.2.0.
       parameters:
@@ -1688,9 +1690,10 @@ components:
       description: >-
         The request can't be taken now. SANDBOX_NOT_READY: the sandbox isn't in a state that takes it.
         COMMANDS_RUNNING: a command is still running. IDEMPOTENCY_KEY_IN_USE: a request with the same idempotency key
-        hasn't finished yet. READ_ONLY_FILES_NOT_REQUESTED: the sandbox's request didn't ask for read-only files.
-        COMMANDS_STARTED: a command has already started in the sandbox. READ_ONLY_PLACE_UNKNOWN: the sandbox has no
-        read-only place at that path. READ_ONLY_FILES_PRESENT: the place already has other read-only files.
+        hasn't finished yet. READ_ONLY_FILES_NOT_REQUESTED: the sandbox has no read-only places. COMMANDS_STARTED: a
+        command has already started in the sandbox. READ_ONLY_PLACE_UNKNOWN: the sandbox has no read-only place at
+        that path, or has several and the upload named none. READ_ONLY_FILES_PRESENT: the place already has other
+        read-only files.
       content:
         application/problem+json:
           schema:
@@ -2121,12 +2124,12 @@ components:
         code: COMMANDS_RUNNING
         field: null
     ReadOnlyFilesNotRequestedProblem:
-      summary: Read-only files for a sandbox that didn't ask for them
+      summary: Read-only files for a sandbox that has no read-only places
       value:
         type: tag:strgm-ai.com,2026:agent-sandbox:problem:read-only-files-not-requested
-        title: The sandbox's request didn't ask for read-only files
+        title: The sandbox has no read-only places
         status: 409
-        detail: Start a sandbox with read_only_files set to true
+        detail: Start a sandbox with read_only_places, or with read_only_files set to true
         code: READ_ONLY_FILES_NOT_REQUESTED
         field: null
     CommandsStartedProblem:
@@ -2148,12 +2151,12 @@ components:
         code: READ_ONLY_PLACE_UNKNOWN
         field: place
     ReadOnlyFilesPresentProblem:
-      summary: A second, different archive of read-only files for the same sandbox
+      summary: A second, different archive of read-only files for the same place
       value:
         type: tag:strgm-ai.com,2026:agent-sandbox:problem:read-only-files-present
-        title: The sandbox already has other read-only files
+        title: The place already has other read-only files
         status: 409
-        detail: A sandbox takes one archive of read-only files. Start a new sandbox for other files
+        detail: A place takes one archive of read-only files. Use another place, or a new sandbox, for other files
         code: READ_ONLY_FILES_PRESENT
         field: null
     IdempotencyKeyInUseProblem:
