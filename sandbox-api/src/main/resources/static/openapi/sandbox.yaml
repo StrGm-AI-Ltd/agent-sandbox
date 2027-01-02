@@ -371,13 +371,12 @@ paths:
       summary: Replace the workspace with the files in an archive
       description: >-
         The body is a gzip-compressed tar archive. Its entries follow the workspace's rules, and the service checks
-        every entry before it writes any. The archive counts against `disk_bytes`, as its description says. An entry
-        at or under a read-only place gets ARCHIVE_REFUSED, so no upload changes a read-only place. A replacement
-        whose body doesn't arrive whole changes nothing: the old workspace stays. Suppose a replacement's body is
-        still arriving when a new replacement comes. The service ends the earlier one, which keeps nothing and gets no
-        answer. Then the new replacement goes ahead. A replacement that comes while an earlier one is still being
-        written waits for it to end, then goes ahead. The 400 means INVALID_REQUEST, DIGEST_MISMATCH or
-        ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY or COMMANDS_RUNNING.
+        every entry before it writes any. The archive counts against `disk_bytes`, as its description says. A
+        replacement whose body doesn't arrive whole changes nothing: the old workspace stays.
+        Suppose a replacement's body is still arriving when a new replacement comes. The service ends the earlier one,
+        which keeps nothing and gets no answer. Then the new replacement goes ahead. A replacement that comes while an
+        earlier one is still being written waits for it to end, then goes ahead. The 400 means INVALID_REQUEST,
+        DIGEST_MISMATCH or ARCHIVE_REFUSED. The 409 means SANDBOX_NOT_READY or COMMANDS_RUNNING.
       parameters:
         - $ref: '#/components/parameters/ReprDigest'
       requestBody:
@@ -420,10 +419,9 @@ paths:
       summary: The whole workspace, as one archive
       description: >-
         A client takes the workspace this way when its work is done, after stopping the sandbox. It works in READY,
-        STOPPED and FAILED, until the sandbox is removed. The archive follows the workspace's rules, but a client
-        still treats it as untrusted. A read-only place inside the workspace stays out of the archive. Two downloads
-        of the same files can differ in their bytes, so a client keeps the archive that it hashed. The 409 means
-        SANDBOX_NOT_READY or COMMANDS_RUNNING.
+        STOPPED and FAILED, until the sandbox is removed. The archive follows the workspace's rules, but a client still
+        treats it as untrusted. Two downloads of the same files can differ in their bytes, so a client keeps the archive
+        that it hashed. The 409 means SANDBOX_NOT_READY or COMMANDS_RUNNING.
       responses:
         '200':
           description: The workspace, as a gzip-compressed tar archive
@@ -569,10 +567,9 @@ paths:
       operationId: writeFile
       summary: Write one regular file in the workspace, creating its directories
       description: >-
-        A file holds at most 64 MiB, and counts against the sandbox's disk limit. It works only in READY. A path at or
-        under a read-only place gets 400 with INVALID_REQUEST, which names `path`. A write whose body doesn't arrive
-        whole changes nothing: the old file stays, or no file appears. The 400 means INVALID_REQUEST or
-        PATH_OUTSIDE_WORKSPACE. The 409 means SANDBOX_NOT_READY.
+        A file holds at most 64 MiB, and counts against the sandbox's disk limit. It works only in READY. A write
+        whose body doesn't arrive whole changes nothing: the old file stays, or no file appears. The 400 means
+        INVALID_REQUEST or PATH_OUTSIDE_WORKSPACE. The 409 means SANDBOX_NOT_READY.
       security:
         - serviceKey: []
         - sandboxKey: []
